@@ -1,0 +1,6 @@
+{
+  "name": "CanopyPulse — Csillik Lab LiDAR Explorer",
+  "description": "Interactive 3D LiDAR remote sensing and forest structure dynamics educational game for lab.csillik.com, comparing TLS, ALS, and Spaceborne LiDAR point clouds.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
