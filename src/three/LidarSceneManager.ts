@@ -12,11 +12,13 @@ import {
   DroneMissionConfig,
   DynamicsYear,
   GediFootprintData,
+  IcesatTrackProfile,
   PipelineStage,
   PulseSimulationResult,
   ScanPlatform,
   SceneMetrics,
   SceneObjectRecord,
+  SpaceborneSensor,
   TlsStationMode,
   TlsStemMeasurement,
 } from '../types/lidar';
@@ -29,6 +31,7 @@ import {
   generateDisturbanceScenario,
   generateDroneWaypoints,
   generateGediFootprints,
+  generateIcesatTracks,
   generatePointCloudData,
   generateSceneObjects,
   getActiveTlsStations,
@@ -40,6 +43,8 @@ export interface SceneUpdateParams {
   dataset: DatasetId;
   mode: AppMode;
   platform: ScanPlatform;
+  spaceborneSensor: SpaceborneSensor;
+  selectedIcesatTrackId: 'A' | 'B';
   colorMode: ColorMode;
   pipelineStage: PipelineStage;
   year: DynamicsYear;
@@ -67,6 +72,8 @@ export interface SceneCallbacks {
   onObjectSelect: (obj: SceneObjectRecord | null) => void;
   onGediSelect: (fp: GediFootprintData | null) => void;
   onGediFootprintsUpdate: (footprints: GediFootprintData[]) => void;
+  onIcesatTracksUpdate: (tracks: IcesatTrackProfile[]) => void;
+  onIcesatTrackSelect: (trackId: 'A' | 'B') => void;
   onTlsStemUpdate: (measurement: TlsStemMeasurement | null, availableTrees: SceneObjectRecord[]) => void;
   onDisturbanceUpdate: (summary: DisturbanceSummary | null) => void;
   onWebGLContextError: (msg: string | null) => void;
@@ -138,6 +145,9 @@ export class LidarSceneManager {
 
   private airborneRig: THREE.Group | null = null;
   private droneWaypoints: THREE.Vector3[] = [];
+  private overviewGridPts: THREE.Vector3[] = [];
+  private overviewGridCumDists: number[] = [];
+  private overviewGridTotalDist = 0;
   private orbitalRig: THREE.Group | null = null;
   private pulsePacketMesh: THREE.Mesh | null = null;
   private pulseStartVec = new THREE.Vector3();
@@ -488,7 +498,8 @@ export class LidarSceneManager {
       params.mode === 'pipeline' &&
       (params.pipelineStage === 'chm' ||
         params.pipelineStage === 'segmentation' ||
-        params.pipelineStage === 'dynamics');
+        params.pipelineStage === 'dynamics' ||
+        params.pipelineStage === 'calibration');
 
     // Update terrain vertices only when effective dataset changes
     if (this.lastTerrainDataset !== effectiveDataset) {
@@ -694,7 +705,7 @@ export class LidarSceneManager {
       params.mode === 'pipeline'
         ? params.pipelineStage === 'ground'
           ? 'classification'
-          : params.pipelineStage === 'segmentation'
+          : params.pipelineStage === 'segmentation' || params.pipelineStage === 'calibration'
             ? 'treeId'
             : params.pipelineStage === 'chm' || params.pipelineStage === 'dynamics'
               ? 'elevation'
@@ -882,9 +893,86 @@ export class LidarSceneManager {
     const isSpaceborne = params.mode === 'platforms' && params.platform === 'spaceborne';
     if (!isSpaceborne) {
       this.callbacks.onGediFootprintsUpdate([]);
+      this.callbacks.onIcesatTracksUpdate([]);
       return;
     }
 
+    if (params.spaceborneSensor === 'icesat2') {
+      this.callbacks.onGediFootprintsUpdate([]);
+      const tracks = generateIcesatTracks(params.dataset, params.year);
+      this.callbacks.onIcesatTracksUpdate(tracks);
+
+      for (const tr of tracks) {
+        const isSel = params.selectedIcesatTrackId === tr.trackId;
+        const beamColor = tr.trackId === 'A' ? 0x10b981 : 0x38bdf8;
+
+        // 13 m narrow ground track strip
+        const stripPts: THREE.Vector3[] = [];
+        for (let s = 0; s <= 28; s++) {
+          const t = s / 28;
+          const x = THREE.MathUtils.lerp(tr.xStart, tr.xEnd, t);
+          const z = THREE.MathUtils.lerp(tr.zStart, tr.zEnd, t);
+          stripPts.push(new THREE.Vector3(x, groundHeightAt(x, z, params.dataset) + 0.16, z));
+        }
+        const stripGeo = new THREE.BufferGeometry().setFromPoints(stripPts);
+        const stripMat = new THREE.LineBasicMaterial({
+          color: beamColor,
+          transparent: true,
+          opacity: isSel ? 0.95 : 0.45,
+        });
+        this.gediGroup.add(new THREE.Line(stripGeo, stripMat));
+
+        // 532 nm ATLAS single-photon return curtain
+        const pCount = tr.photons.length;
+        if (pCount > 0) {
+          const pPos = new Float32Array(pCount * 3);
+          const pCol = new Float32Array(pCount * 3);
+          for (let i = 0; i < pCount; i++) {
+            const ph = tr.photons[i];
+            pPos[i * 3] = ph.x;
+            pPos[i * 3 + 1] = ph.elevM;
+            pPos[i * 3 + 2] = ph.z;
+            if (ph.category === 'canopy') {
+              _colorTmp.setHex(tr.trackId === 'A' ? 0x34d399 : 0x38bdf8);
+            } else if (ph.category === 'ground') {
+              _colorTmp.setHex(0xf59e0b);
+            } else {
+              _colorTmp.setHex(0xf472b6); // Solar background noise photon
+            }
+            if (!isSel) _colorTmp.multiplyScalar(0.65);
+            pCol[i * 3] = _colorTmp.r;
+            pCol[i * 3 + 1] = _colorTmp.g;
+            pCol[i * 3 + 2] = _colorTmp.b;
+          }
+          const phGeo = new THREE.BufferGeometry();
+          phGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+          phGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+          const phMat = new THREE.PointsMaterial({
+            size: isSel ? 0.42 : 0.3,
+            map: this.pointSpriteTex,
+            vertexColors: true,
+            transparent: true,
+            alphaTest: 0.15,
+            opacity: isSel ? 0.96 : 0.65,
+            sizeAttenuation: true,
+          });
+          this.gediGroup.add(new THREE.Points(phGeo, phMat));
+        }
+
+        // Clickable raycast hit corridor for selecting Track A or Track B
+        const midX = (tr.xStart + tr.xEnd) * 0.5;
+        const midZ = (tr.zStart + tr.zEnd) * 0.5;
+        const hitGeo = new THREE.BoxGeometry(3.8, 36, 44);
+        const hitMesh = new THREE.Mesh(hitGeo, this.invisibleProxyMat);
+        hitMesh.position.set(midX, 16, midZ);
+        hitMesh.userData.icesatTrackId = tr.trackId;
+        this.gediGroup.add(hitMesh);
+        this.gediHitProxies.push(hitMesh);
+      }
+      return;
+    }
+
+    this.callbacks.onIcesatTracksUpdate([]);
     const footprints = generateGediFootprints(params.dataset, params.year);
     this.callbacks.onGediFootprintsUpdate(footprints);
 
@@ -1180,6 +1268,9 @@ export class LidarSceneManager {
     this.clearGroup(this.scannerGroup, true);
     this.airborneRig = null;
     this.droneWaypoints = [];
+    this.overviewGridPts = [];
+    this.overviewGridCumDists = [];
+    this.overviewGridTotalDist = 0;
     this.orbitalRig = null;
 
     if (params.mode !== 'platforms' && params.mode !== 'overview') return;
@@ -1231,8 +1322,25 @@ export class LidarSceneManager {
       }
     } else if (plat === 'als') {
       const dm = params.droneMission;
-      const plan = generateDroneWaypoints(dm.pattern, dm.spacingM, dm.altitudeM);
+      const effectivePattern = params.mode === 'overview' ? 'ns' : dm.pattern;
+      const effectiveSpacing = params.mode === 'overview' ? 14 : dm.spacingM;
+      const effectiveAlt = params.mode === 'overview' ? 400 : dm.altitudeM;
+      const plan = generateDroneWaypoints(effectivePattern, effectiveSpacing, effectiveAlt);
       this.droneWaypoints = plan.waypoints;
+
+      if (params.mode === 'overview' && plan.waypoints.length >= 2) {
+        // Close the serpentine N-S grid back to waypoint[0] for continuous scientific grid sweeps
+        const closed = [...plan.waypoints, plan.waypoints[0].clone()];
+        const cum: number[] = [0];
+        let acc = 0;
+        for (let i = 0; i < closed.length - 1; i++) {
+          acc += closed[i].distanceTo(closed[i + 1]);
+          cum.push(acc);
+        }
+        this.overviewGridPts = closed;
+        this.overviewGridCumDists = cum;
+        this.overviewGridTotalDist = acc;
+      }
 
       // Render planned survey flight lines in 3D sky above the forest plot
       if (params.mode === 'platforms' && plan.waypoints.length >= 2) {
@@ -1255,6 +1363,13 @@ export class LidarSceneManager {
 
       const rig = buildDroneRig(params.mode === 'platforms' ? dm.altitudeM : 400);
       rig.position.set(plan.waypoints[0]?.x ?? -14, plan.sceneFlightY, plan.waypoints[0]?.z ?? 0);
+      if (plan.waypoints.length >= 2) {
+        const dx0 = plan.waypoints[1].x - plan.waypoints[0].x;
+        const dz0 = plan.waypoints[1].z - plan.waypoints[0].z;
+        if (Math.hypot(dx0, dz0) > 0.01) {
+          rig.rotation.y = Math.atan2(-dz0, dx0);
+        }
+      }
       const swathConeH = Math.max(20, plan.sceneFlightY - 4);
       const swathConeR = dm.altitudeM <= 60 ? 7.2 : dm.altitudeM <= 160 ? 11.5 : 15.0;
       const swathGeo = new THREE.ConeGeometry(swathConeR, swathConeH, 4, 1, true);
@@ -1276,16 +1391,19 @@ export class LidarSceneManager {
         this.setDroneVisualProgress(dm.progress);
       }
     } else {
+      const isIcesat = params.spaceborneSensor === 'icesat2';
       const rig = buildScannerRig('spaceborne');
       rig.position.set(-11, 42, 0);
       const beamMat = new THREE.MeshBasicMaterial({
-        color: 0xf59e0b,
+        color: isIcesat ? 0x22d3ee : 0xf59e0b,
         transparent: true,
-        opacity: 0.12,
+        opacity: isIcesat ? 0.16 : 0.12,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
-      const beamGeo = new THREE.CylinderGeometry(0.3, 5.5, 40, 24, 1, true);
+      const beamGeo = isIcesat
+        ? new THREE.CylinderGeometry(0.22, 2.7, 40, 20, 1, true)
+        : new THREE.CylinderGeometry(0.3, 5.5, 40, 24, 1, true);
       const beam = new THREE.Mesh(beamGeo, beamMat);
       beam.position.set(0, -21, 0);
       rig.add(beam);
@@ -1349,7 +1467,7 @@ export class LidarSceneManager {
 
     if (params.mode !== 'pipeline') return;
 
-    if (params.pipelineStage === 'segmentation') {
+    if (params.pipelineStage === 'segmentation' || params.pipelineStage === 'calibration') {
       for (const obj of this.currentObjects) {
         if (obj.status2021 === 'windthrow') continue;
         const isSelected = params.selectedObjectId === obj.id;
@@ -1532,7 +1650,12 @@ export class LidarSceneManager {
     ) {
       const gediHits = this.raycaster.intersectObjects(this.gediHitProxies, false);
       if (gediHits.length > 0) {
-        const fp = gediHits[0].object.userData.gediFootprint as GediFootprintData;
+        const hitData = gediHits[0].object.userData;
+        if (hitData.icesatTrackId) {
+          this.callbacks.onIcesatTrackSelect(hitData.icesatTrackId as 'A' | 'B');
+          return;
+        }
+        const fp = hitData.gediFootprint as GediFootprintData;
         this.callbacks.onGediSelect(fp);
         return;
       }
@@ -1567,16 +1690,24 @@ export class LidarSceneManager {
   };
 
   private afterDraw(cb: () => void) {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext | null;
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
     gl.flush();
     const poll = () => {
       if (this.disposed) return;
-      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      const state = gl.getSyncParameter(sync, gl.SYNC_STATUS);
       if (state === gl.UNSIGNALED) {
         this.frameId = window.setTimeout(poll, 5);
       } else {
-        if (sync) gl.deleteSync(sync);
+        gl.deleteSync(sync);
         this.frameId = window.setTimeout(cb, 80);
       }
     };
@@ -1604,10 +1735,39 @@ export class LidarSceneManager {
     }
 
     if (this.airborneRig) {
-      // Only ambiently patrol in overview; in Platforms->ALS Drone Mission, follow exact mission path!
-      if (this.currentParams?.mode === 'overview') {
-        this.airborneRig.position.x = Math.sin(elapsed * 0.28) * 18;
-        this.airborneRig.position.z = Math.cos(elapsed * 0.14) * 6;
+      // Ambient scientific grid sweep in overview; in Platforms->ALS Mission, follow exact mission path!
+      if (
+        this.currentParams?.mode === 'overview' &&
+        this.overviewGridPts.length >= 2 &&
+        this.overviewGridTotalDist > 0
+      ) {
+        const cruiseSpeed = 10.5;
+        const distAlong = (elapsed * cruiseSpeed) % this.overviewGridTotalDist;
+        let segIdx = 0;
+        while (
+          segIdx < this.overviewGridCumDists.length - 2 &&
+          this.overviewGridCumDists[segIdx + 1] < distAlong
+        ) {
+          segIdx++;
+        }
+        const d0 = this.overviewGridCumDists[segIdx];
+        const d1 = this.overviewGridCumDists[segIdx + 1];
+        const segLen = Math.max(0.001, d1 - d0);
+        const frac = THREE.MathUtils.clamp((distAlong - d0) / segLen, 0, 1);
+        const p0 = this.overviewGridPts[segIdx];
+        const p1 = this.overviewGridPts[segIdx + 1];
+
+        this.airborneRig.position.lerpVectors(p0, p1, frac);
+
+        const dx = p1.x - p0.x;
+        const dz = p1.z - p0.z;
+        if (Math.hypot(dx, dz) > 0.01) {
+          const targetYaw = Math.atan2(-dz, dx);
+          let diff = targetYaw - this.airborneRig.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.airborneRig.rotation.y += diff * Math.min(1, delta * 9);
+        }
       }
     }
     if (this.orbitalRig) {

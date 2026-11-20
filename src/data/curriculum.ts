@@ -198,6 +198,37 @@ export const BADGES: BadgeDef[] = [
     targetMode: 'physics',
     targetDataset: 'rainforest',
   },
+  {
+    id: 'orbital-calibrator',
+    title: 'Orbital Carbon Calibrator',
+    category: 'Allometry & Spaceborne',
+    xp: 150,
+    description:
+      'Calibrated spaceborne RH98 canopy height against field biomass allometry and contrasted GEDI waveforms with ICESat-2 photon counting.',
+    criteria: 'Inspect Stage 06 Carbon Calibration in Pipeline and compare GEDI vs. ICESat-2 in Spaceborne.',
+    targetMode: 'pipeline',
+    targetDataset: 'forest',
+  },
+  {
+    id: 'survey-diagnostician',
+    title: 'Survey Diagnostician',
+    category: 'Quality Assurance',
+    xp: 150,
+    description:
+      'Troubleshot corrupted point clouds, DTM ridge clipping, rainforest ground blackouts, and wet-surface spectral dropouts.',
+    criteria: 'Solve all 4 Fix-the-Broken-Survey Diagnostic Case Studies in the Badges tab.',
+    targetMode: 'badges',
+  },
+  {
+    id: 'scholar',
+    title: 'Scholar',
+    category: 'Glossary Mastery',
+    xp: 140,
+    description:
+      'Matched randomly drawn LiDAR physics, sensor geometry, and ecosystem terms with their scientific definitions.',
+    criteria: 'Score 3/3 in the Glossary Pop Quiz inside the Badges menu.',
+    targetMode: 'badges',
+  },
 ];
 
 export const FIELD_CHALLENGES: FieldChallenge[] = [
@@ -264,6 +295,28 @@ export const FIELD_CHALLENGES: FieldChallenge[] = [
     dataset: 'rainforest',
     mode: 'physics',
     objective: 'Switch to Photon Budget in Pulse Physics and reach ≥95% coverage within 185 Wh.',
+  },
+  {
+    id: 'ch-orbital-calibration',
+    title: 'Calibrate Orbital Carbon',
+    badgeId: 'orbital-calibrator',
+    dataset: 'forest',
+    mode: 'pipeline',
+    objective: 'Open Stage 06 Carbon Calibration in Pipeline to model RH98 -> AGB allometry & slope bias.',
+  },
+  {
+    id: 'ch-diagnostics',
+    title: 'Fix 4 Broken Surveys',
+    badgeId: 'survey-diagnostician',
+    mode: 'badges',
+    objective: 'Diagnose all 4 broken-survey field cases in the Badges Diagnostic Lab.',
+  },
+  {
+    id: 'ch-scholar',
+    title: 'Pass the Glossary Pop Quiz',
+    badgeId: 'scholar',
+    mode: 'badges',
+    objective: 'Match 3 randomly drawn glossary terms with their definitions in the Pop Quiz.',
   },
 ];
 
@@ -443,6 +496,15 @@ export const PIPELINE_STAGES: {
       'Co-registered LiDAR surveys across 2016, 2021, and 2026 quantify canopy mortality gaps, pioneer regeneration, new building construction, and net carbon flux.',
     formula: 'ΔAGB = Σ AGB(t₂) − Σ AGB(t₁)',
   },
+  {
+    id: 'calibration',
+    step: '06',
+    title: 'Carbon Calibration',
+    subtitle: 'TLS DBH -> ALS CHM -> GEDI RH98 Allometry',
+    explanation:
+      'Field TLS diameter and wood density calibrate power-law models linking airborne CHM and orbital GEDI RH98 canopy height to Aboveground Biomass (Mg/ha), correcting slope bias and saturation.',
+    formula: 'AGB = a · (ρ · RH98)^b · bias(slope)',
+  },
 ];
 
 export const FIELD_QUIZZES: QuizQuestion[] = [
@@ -575,6 +637,21 @@ export const FIELD_QUIZZES: QuizQuestion[] = [
     correctIndex: 0,
     explanation:
       'At high off-nadir angles, laser beams slice obliquely through more foliage (Beer-Lambert exp(-LAI / cos θ)) and travel farther to the ground (1/R² drop), slashing ground penetration.',
+  },
+  {
+    id: 'q-calibration',
+    badgeId: 'orbital-calibrator',
+    question:
+      'How does uncompensated steep terrain slope inside a 25 m spaceborne LiDAR footprint bias canopy height (RH98) and biomass estimates?',
+    options: [
+      'Terrain relief broadens the ground pulse and raises apparent RH98, overestimating canopy height and AGB unless corrected by a DTM',
+      'Terrain slope always shrinks RH98 down to 0 m',
+      'Slope converts 1064 nm photons into 532 nm green photons',
+      'Slope has zero effect on wide footprints',
+    ],
+    correctIndex: 0,
+    explanation:
+      'Because a 25 m beam hits uphill ground higher than downhill ground, topographic relief stretches the waveform vertically—inflating RH98 and allometric biomass if slope is ignored.',
   },
 ];
 

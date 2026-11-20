@@ -311,7 +311,7 @@ export function renderFieldReportCardDataUrl(params: {
   // Header brand
   ctx.fillStyle = '#38BDF8';
   ctx.font = '600 18px "IBM Plex Mono", monospace';
-  ctx.fillText('CANOPYPULSE · CSILLIK REMOTE SENSING LAB (lab.csillik.com)', 64, 84);
+  ctx.fillText('LIDARPULSE · CSILLIK REMOTE SENSING LAB (lab.csillik.com)', 64, 84);
 
   // Headline
   ctx.fillStyle = '#F8FAFC';

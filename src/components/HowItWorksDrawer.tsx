@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
 interface HowItWorksDrawerProps {
@@ -10,28 +10,36 @@ type TopicTab = 'physics' | 'platforms' | 'processing' | 'disturbances';
 export const HowItWorksDrawer: React.FC<HowItWorksDrawerProps> = ({ onClose }) => {
   const [tab, setTab] = useState<TopicTab>('physics');
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="How LiDAR Works Reference Guide"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-2 sm:p-4"
     >
-      <div className="w-full max-w-3xl max-h-[86vh] bg-[#0F1722] border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[92dvh] sm:max-h-[86dvh] bg-[#0F1722] border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-display font-bold text-slate-100">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-display font-bold text-slate-100 leading-snug">
               How LiDAR &amp; Point Cloud Processing Work
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] sm:text-xs text-slate-400">
               Csillik Lab Reference · Optical Ranging, Sensor Geometry &amp; Forest/Urban Modeling
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-md border border-slate-800 hover:border-slate-700 cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-white rounded-md border border-slate-800 hover:border-slate-700 cursor-pointer shrink-0"
             aria-label="Close reference guide"
           >
             <X className="w-4 h-4" />
@@ -39,7 +47,7 @@ export const HowItWorksDrawer: React.FC<HowItWorksDrawerProps> = ({ onClose }) =
         </div>
 
         {/* Topic Switcher */}
-        <div className="px-4 sm:px-6 pt-3 pb-2 border-b border-slate-800 flex items-center gap-2 overflow-x-auto shrink-0">
+        <div className="px-4 sm:px-6 pt-3 pb-2 border-b border-slate-800 flex items-center gap-2 overflow-x-auto subtle-scroll shrink-0">
           {(
             [
               { id: 'physics', label: '01. Laser Time-of-Flight & Returns' },
@@ -52,7 +60,7 @@ export const HowItWorksDrawer: React.FC<HowItWorksDrawerProps> = ({ onClose }) =
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === item.id
                   ? 'bg-sky-500 text-slate-950 font-semibold'
                   : 'bg-[#0B1117] text-slate-300 border border-slate-800 hover:text-white'
@@ -64,7 +72,7 @@ export const HowItWorksDrawer: React.FC<HowItWorksDrawerProps> = ({ onClose }) =
         </div>
 
         {/* Content Body */}
-        <div className="p-6 overflow-y-auto subtle-scroll flex flex-col gap-5 text-sm text-slate-300 leading-relaxed">
+        <div className="p-4 sm:p-6 overflow-y-auto subtle-scroll flex flex-col gap-5 text-sm text-slate-300 leading-relaxed">
           {tab === 'physics' && (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-center">

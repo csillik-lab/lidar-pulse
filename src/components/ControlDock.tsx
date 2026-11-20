@@ -30,13 +30,16 @@ import {
   DroneMissionConfig,
   DynamicsYear,
   GediFootprintData,
+  IcesatTrackProfile,
   IssOrbitState,
   PhotonBudgetConfig,
+  PhysicsSubTab,
   PipelineStage,
   PulseSimulationResult,
   ScanPlatform,
   SceneMetrics,
   SceneObjectRecord,
+  SpaceborneSensor,
   TlsStationMode,
   TlsStemMeasurement,
 } from '../types/lidar';
@@ -47,12 +50,16 @@ import {
   PIPELINE_STAGES,
   PLATFORM_SPECS,
 } from '../data/curriculum';
+import { ReflectanceSurfaceId, WavelengthNm } from '../data/diagnostics';
 import {
   TLS_GRID_STATIONS,
   getActiveTlsStations,
 } from '../three/forestGenerator';
 import { WaveformChart } from './WaveformChart';
 import { PhotonBudgetPanel } from './PhotonBudgetPanel';
+import { WavelengthLabPanel } from './WavelengthLabPanel';
+import { IcesatPhotonPlot } from './IcesatPhotonPlot';
+import { AllometryCalibrationPanel } from './AllometryCalibrationPanel';
 import { IssMiniLeafletMap, MapProbePoint } from './IssWorldMap';
 
 type DockDensity = 'compact' | 'standard' | 'tall';
@@ -75,9 +82,15 @@ interface ControlDockProps {
   onToggleVoxels: () => void;
   onCameraPreset: (preset: CameraPreset) => void;
 
-  // Module 1: Pulse Physics & Photon Budget
-  physicsSubTab: 'waveform' | 'budget';
-  onChangePhysicsSubTab: (tab: 'waveform' | 'budget') => void;
+  // Module 1: Pulse Physics, Photon Budget & Wavelength Lab
+  physicsSubTab: PhysicsSubTab;
+  onChangePhysicsSubTab: (tab: PhysicsSubTab) => void;
+  wavelengthNm: WavelengthNm;
+  onChangeWavelength: (wl: WavelengthNm) => void;
+  reflectanceSurface: ReflectanceSurfaceId;
+  onChangeReflectanceSurface: (s: ReflectanceSurfaceId) => void;
+  hazeLevel: 'clear' | 'mist';
+  onChangeHazeLevel: (h: 'clear' | 'mist') => void;
   beamX: number;
   onChangeBeamX: (v: number) => void;
   beamZ: number;
@@ -97,6 +110,11 @@ interface ControlDockProps {
   // Module 2: Scan Platforms & Field Campaigns
   platform: ScanPlatform;
   onChangePlatform: (p: ScanPlatform) => void;
+  spaceborneSensor: SpaceborneSensor;
+  onChangeSpaceborneSensor: (s: SpaceborneSensor) => void;
+  icesatTracks: IcesatTrackProfile[];
+  selectedIcesatTrackId: 'A' | 'B';
+  onSelectIcesatTrack: (id: 'A' | 'B') => void;
   tlsStationMode: TlsStationMode;
   onChangeTlsStationMode: (m: TlsStationMode) => void;
   tlsCustomIds: number[];
@@ -131,6 +149,8 @@ interface ControlDockProps {
   year: DynamicsYear;
   onChangeYear: (y: DynamicsYear) => void;
   metrics: SceneMetrics;
+  selectedObject: SceneObjectRecord | null;
+  onCalibrationInteracted: () => void;
 
   // Module 4: Disturbances Lab
   disturbanceType: DisturbanceType;
@@ -345,7 +365,7 @@ const TlsStemCalculatorPanel: React.FC<{
   return (
     <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
       {/* Left: 2D Stem Cross-Section Slice + Least-Squares Fitted Circle */}
-      <div className="md:col-span-4 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex items-center gap-3">
+      <div className="md:col-span-4 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex flex-col min-[380px]:flex-row items-start min-[380px]:items-center gap-3">
         <svg
           width={size}
           height={size}
@@ -538,7 +558,7 @@ const TlsGridCampaignPanel: React.FC<{
   return (
     <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
       {/* Interactive 3x3 Plot Grid Map */}
-      <div className="md:col-span-5 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex items-center gap-3">
+      <div className="md:col-span-5 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex flex-col min-[380px]:flex-row items-start min-[380px]:items-center gap-3">
         <div className="relative w-[120px] h-[120px] shrink-0 bg-[#080D12] border border-slate-800 rounded-md p-1">
           <svg viewBox="0 0 120 120" className="w-full h-full">
             <rect x="6" y="6" width="108" height="108" fill="none" stroke="#1e293b" strokeDasharray="3 2" />
@@ -702,7 +722,7 @@ const DroneMissionPanel: React.FC<{
   return (
     <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
       {/* Left: Mini 2D Flight Plan Map */}
-      <div className="md:col-span-4 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex items-center gap-3">
+      <div className="md:col-span-4 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex flex-col min-[380px]:flex-row items-start min-[380px]:items-center gap-3">
         <svg
           viewBox="0 0 120 120"
           className="w-[104px] h-[104px] shrink-0 bg-[#080D12] border border-slate-800 rounded-md"
@@ -912,6 +932,12 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onCameraPreset,
   physicsSubTab,
   onChangePhysicsSubTab,
+  wavelengthNm,
+  onChangeWavelength,
+  reflectanceSurface,
+  onChangeReflectanceSurface,
+  hazeLevel,
+  onChangeHazeLevel,
   beamX,
   onChangeBeamX,
   beamZ,
@@ -929,6 +955,11 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onRunPhotonBudgetChallenge,
   platform,
   onChangePlatform,
+  spaceborneSensor,
+  onChangeSpaceborneSensor,
+  icesatTracks,
+  selectedIcesatTrackId,
+  onSelectIcesatTrack,
   tlsStationMode,
   onChangeTlsStationMode,
   tlsCustomIds,
@@ -961,6 +992,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   year,
   onChangeYear,
   metrics,
+  selectedObject,
+  onCalibrationInteracted,
   disturbanceType,
   onChangeDisturbanceType,
   disturbancePhase,
@@ -977,27 +1010,34 @@ export const ControlDock: React.FC<ControlDockProps> = ({
     if (window.innerWidth < 1024) return 'tablet';
     return 'laptop';
   });
-  const [tlsSubTab, setTlsSubTab] = useState<'campaign' | 'dbh'>('campaign');
-  const [density, setDensity] = useState<DockDensity>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 640 ? 'compact' : 'standard',
+  const [viewportHeight, setViewportHeight] = useState<number>(() =>
+    typeof window === 'undefined' ? 840 : window.innerHeight,
   );
+  const [tlsSubTab, setTlsSubTab] = useState<'campaign' | 'dbh'>('campaign');
+  const [density, setDensity] = useState<DockDensity>(() => {
+    if (typeof window === 'undefined') return 'standard';
+    return window.innerWidth < 640 || window.innerHeight < 580 ? 'compact' : 'standard';
+  });
   const [customMaxHeightPx, setCustomMaxHeightPx] = useState<number | null>(null);
   const dragStateRef = useRef<{ startY: number; startHeight: number } | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const updateTier = () => {
+    const updateViewport = () => {
       const w = window.innerWidth;
+      const h = window.innerHeight;
       const nextTier = w < 640 ? 'mobile' : w < 1024 ? 'tablet' : 'laptop';
+      const chromeReserve = w < 768 ? 168 : 132;
+      const maxAllowed = Math.max(120, Math.min(Math.round(h * 0.68), h - chromeReserve));
       setViewportTier(nextTier);
+      setViewportHeight(h);
       setCustomMaxHeightPx((prev) => {
         if (prev === null) return null;
-        const maxAllowed = Math.round(window.innerHeight * 0.66);
         return Math.min(prev, maxAllowed);
       });
     };
-    window.addEventListener('resize', updateTier);
-    return () => window.removeEventListener('resize', updateTier);
+    window.addEventListener('resize', updateViewport);
+    return () => window.removeEventListener('resize', updateViewport);
   }, []);
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1010,7 +1050,11 @@ export const ControlDock: React.FC<ControlDockProps> = ({
       if (!dragStateRef.current) return;
       const deltaY = dragStateRef.current.startY - ev.clientY;
       const minH = 96;
-      const maxH = Math.round(window.innerHeight * 0.68);
+      const chromeReserve = window.innerWidth < 768 ? 168 : 132;
+      const maxH = Math.max(
+        120,
+        Math.min(Math.round(window.innerHeight * 0.68), window.innerHeight - chromeReserve),
+      );
       const nextH = Math.max(minH, Math.min(maxH, dragStateRef.current.startHeight + deltaY));
       setCustomMaxHeightPx(nextH);
     };
@@ -1033,6 +1077,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   const activeDatasetSpec = DATASET_SPECS[dataset];
   const isSpaceborne = mode === 'platforms' && platform === 'spaceborne';
   const activeGedi = selectedGedi ?? gediFootprints[1] ?? gediFootprints[0] ?? null;
+  const activeIcesatTrack =
+    icesatTracks.find((t) => t.trackId === selectedIcesatTrackId) ?? icesatTracks[0] ?? null;
 
   const cycleDensity = () => {
     setCustomMaxHeightPx(null);
@@ -1041,32 +1087,40 @@ export const ControlDock: React.FC<ControlDockProps> = ({
     );
   };
 
+  const isShortViewport = viewportHeight < 580;
+  const safeMaxDockPx = Math.max(
+    120,
+    Math.min(
+      Math.round(viewportHeight * 0.68),
+      viewportHeight - (viewportTier === 'mobile' ? 168 : 132),
+    ),
+  );
+
+  const presetMaxHeight =
+    density === 'compact'
+      ? viewportTier === 'mobile' || isShortViewport
+        ? '26dvh'
+        : '175px'
+      : density === 'tall'
+        ? '60dvh'
+        : isShortViewport
+          ? '34dvh'
+          : viewportTier === 'mobile'
+            ? '38dvh'
+            : viewportTier === 'tablet'
+              ? '44dvh'
+              : '48dvh';
+
   const computedMaxHeight =
     customMaxHeightPx !== null
-      ? `${customMaxHeightPx}px`
-      : density === 'compact'
-        ? viewportTier === 'mobile'
-          ? '26vh'
-          : '175px'
-        : density === 'tall'
-          ? '60vh'
-          : viewportTier === 'mobile'
-            ? '38vh'
-            : viewportTier === 'tablet'
-              ? '44vh'
-              : '48vh';
+      ? `${Math.min(customMaxHeightPx, safeMaxDockPx)}px`
+      : `min(${presetMaxHeight}, ${safeMaxDockPx}px)`;
 
   return (
     <div
-      className="fixed sm:absolute bottom-0 inset-x-0 sm:inset-x-auto sm:bottom-3 sm:left-1/2 sm:-translate-x-1/2 z-20 sm:w-[min(780px,95vw)] lg:w-[min(1040px,94vw)] transition-transform duration-200 ease-out"
+      className="fixed sm:absolute bottom-0 inset-x-0 sm:inset-x-auto sm:bottom-3 sm:left-1/2 sm:-translate-x-1/2 z-20 sm:w-[min(820px,95vw)] lg:w-[min(1060px,94vw)] transition-transform duration-200 ease-out"
       style={{
-        transform: collapsed
-          ? viewportTier === 'mobile'
-            ? 'translateY(calc(100% - 36px))'
-            : 'translate(-50%, calc(100% - 36px))'
-          : viewportTier === 'mobile'
-            ? 'translateY(0)'
-            : 'translate(-50%, 0)',
+        transform: collapsed ? 'translateY(calc(100% - 36px))' : 'translateY(0)',
       }}
     >
       {/* Top Adjuster & Collapse Handle */}
@@ -1126,7 +1180,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
       >
         {/* Top Row inside Dock: Demo Dataset Selector */}
         <div className="pb-2 mb-2 sm:pb-2.5 sm:mb-2.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 max-w-full">
+          <div className="flex items-center gap-1.5 overflow-x-auto subtle-scroll pb-0.5 max-w-full">
             <span className="text-slate-400 mr-0.5 shrink-0">Dataset:</span>
             {DATASET_IDS.filter((did) => mode !== 'disturbances' || did !== 'urban').map((did) => {
               const active = dataset === did;
@@ -1188,11 +1242,11 @@ export const ControlDock: React.FC<ControlDockProps> = ({
           </div>
         )}
 
-        {/* MODE: PULSE PHYSICS & PHOTON BUDGET */}
+        {/* MODE: PULSE PHYSICS, PHOTON BUDGET & WAVELENGTH LAB */}
         {mode === 'physics' && (
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 p-0.5 bg-[#0B1117] border border-slate-800 rounded-md">
+              <div className="flex items-center gap-1 p-0.5 bg-[#0B1117] border border-slate-800 rounded-md overflow-x-auto subtle-scroll max-w-full">
                 <button
                   type="button"
                   onClick={() => onChangePhysicsSubTab('waveform')}
@@ -1215,11 +1269,24 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 >
                   Photon Budget Challenge
                 </button>
+                <button
+                  type="button"
+                  onClick={() => onChangePhysicsSubTab('wavelength')}
+                  className={`px-2.5 py-1 text-xs rounded transition-colors cursor-pointer whitespace-nowrap ${
+                    physicsSubTab === 'wavelength'
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Wavelength &amp; Reflectance
+                </button>
               </div>
               <span className="text-[11px] text-slate-400">
                 {physicsSubTab === 'waveform'
                   ? 'Explore Time-of-Flight echoes across canopy crowns and hard roofs'
-                  : 'Optimize Altitude, PRF, Speed & FOV from first principles (≥95% coverage ≤ 185 Wh)'}
+                  : physicsSubTab === 'budget'
+                    ? 'Optimize Altitude, PRF, Speed & FOV from first principles (≥95% coverage ≤ 185 Wh)'
+                    : 'Compare 532, 905, 1064 & 1550 nm backscatter, eye safety, and water penetration'}
               </span>
             </div>
 
@@ -1230,6 +1297,15 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 badgeUnlocked={photonBudgetBadgeUnlocked}
                 onChangeConfig={onChangePhotonBudget}
                 onRunChallenge={onRunPhotonBudgetChallenge}
+              />
+            ) : physicsSubTab === 'wavelength' ? (
+              <WavelengthLabPanel
+                wavelengthNm={wavelengthNm}
+                surfaceId={reflectanceSurface}
+                hazeLevel={hazeLevel}
+                onChangeWavelength={onChangeWavelength}
+                onChangeSurface={onChangeReflectanceSurface}
+                onChangeHaze={onChangeHazeLevel}
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
@@ -1373,7 +1449,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
         {mode === 'platforms' && (
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 p-1 bg-[#0B1117] border border-slate-800 rounded-lg overflow-x-auto max-w-full">
+              <div className="flex items-center gap-1 p-1 bg-[#0B1117] border border-slate-800 rounded-lg overflow-x-auto subtle-scroll max-w-full">
                 {(['tls', 'als', 'spaceborne'] as ScanPlatform[]).map((pid) => {
                   const active = platform === pid;
                   return (
@@ -1394,7 +1470,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               </div>
 
               {platform === 'tls' && (
-                <div className="flex flex-wrap items-center gap-2 overflow-x-auto max-w-full">
+                <div className="flex flex-wrap items-center gap-2 overflow-x-auto subtle-scroll max-w-full">
                   <div className="flex items-center gap-1 p-0.5 bg-[#0B1117] border border-slate-800 rounded-md">
                     <button
                       type="button"
@@ -1448,46 +1524,115 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 </div>
               )}
 
-              {isSpaceborne && gediFootprints.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto max-w-full">
-                  <span className="text-xs text-slate-400 shrink-0">25m Shots:</span>
-                  {gediFootprints.map((fp) => {
-                    const active = activeGedi?.id === fp.id;
-                    return (
-                      <button
-                        key={fp.id}
-                        type="button"
-                        onClick={() => onSelectGedi(fp)}
-                        className={`px-2 py-0.5 text-xs font-mono-data rounded border transition-colors cursor-pointer shrink-0 ${
-                          active
-                            ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
-                            : 'bg-[#0B1117] text-slate-300 border-slate-800 hover:border-slate-600'
-                        }`}
-                      >
-                        #{fp.id}
-                      </button>
-                    );
-                  })}
+              {isSpaceborne && (
+                <div className="flex flex-wrap items-center gap-2 overflow-x-auto max-w-full">
+                  <div className="flex items-center gap-1 p-0.5 bg-[#0B1117] border border-slate-800 rounded-md">
+                    <button
+                      type="button"
+                      onClick={() => onChangeSpaceborneSensor('gedi')}
+                      className={`px-2.5 py-0.5 text-xs rounded transition-colors cursor-pointer whitespace-nowrap ${
+                        spaceborneSensor === 'gedi'
+                          ? 'bg-amber-500 text-slate-950 font-semibold'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      GEDI (1064 nm)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeSpaceborneSensor('icesat2')}
+                      className={`px-2.5 py-0.5 text-xs rounded transition-colors cursor-pointer whitespace-nowrap ${
+                        spaceborneSensor === 'icesat2'
+                          ? 'bg-cyan-400 text-slate-950 font-semibold'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      ICESat-2 (532 nm)
+                    </button>
+                  </div>
+
+                  {spaceborneSensor === 'gedi' && gediFootprints.length > 0 && (
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs text-slate-400 shrink-0">Shots:</span>
+                      {gediFootprints.map((fp) => {
+                        const active = activeGedi?.id === fp.id;
+                        return (
+                          <button
+                            key={fp.id}
+                            type="button"
+                            onClick={() => onSelectGedi(fp)}
+                            className={`px-2 py-0.5 text-xs font-mono-data rounded border transition-colors cursor-pointer shrink-0 ${
+                              active
+                                ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
+                                : 'bg-[#0B1117] text-slate-300 border-slate-800 hover:border-slate-600'
+                            }`}
+                          >
+                            #{fp.id}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {spaceborneSensor === 'icesat2' && icesatTracks.length > 0 && (
+                    <div className="flex items-center gap-1">
+                      {icesatTracks.map((tr) => {
+                        const active = activeIcesatTrack?.trackId === tr.trackId;
+                        return (
+                          <button
+                            key={tr.trackId}
+                            type="button"
+                            onClick={() => onSelectIcesatTrack(tr.trackId)}
+                            className={`px-2 py-0.5 text-xs font-mono-data rounded border transition-colors cursor-pointer shrink-0 ${
+                              active
+                                ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-semibold'
+                                : 'bg-[#0B1117] text-slate-300 border-slate-800 hover:border-slate-600'
+                            }`}
+                          >
+                            {tr.trackId === 'A' ? 'Strong 1L' : 'Weak 1R'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={onExpandIssMap}
+                    className="px-2.5 py-0.5 text-xs font-semibold rounded bg-sky-500 text-slate-950 hover:bg-sky-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    ISS World Map
+                  </button>
                 </div>
               )}
 
               <div className="hidden xl:flex items-center gap-3 text-xs text-slate-300 font-mono-data">
-                <span>Alt: {activePlatformSpec.altitudeLabel}</span>
+                <span>
+                  {isSpaceborne
+                    ? spaceborneSensor === 'icesat2'
+                      ? 'Orbit: 496 km (±88° Polar)'
+                      : 'Orbit: 420 km (±51.6° ISS)'
+                    : `Alt: ${activePlatformSpec.altitudeLabel}`}
+                </span>
                 <span aria-hidden="true" className="text-slate-600">·</span>
-                <span>Beam: {activePlatformSpec.footprintLabel}</span>
-                <span aria-hidden="true" className="text-slate-600">·</span>
-                <span>{isSpaceborne ? 'Type: 25 m Full-Waveform' : `Density: ${activePlatformSpec.densityLabel}`}</span>
+                <span>
+                  {isSpaceborne
+                    ? spaceborneSensor === 'icesat2'
+                      ? 'Track: 13 m @ 0.7 m spacing'
+                      : 'Beam: 25 m Full-Waveform'
+                    : `Beam: ${activePlatformSpec.footprintLabel}`}
+                </span>
               </div>
             </div>
 
-            {isSpaceborne && activeGedi ? (
+            {isSpaceborne && spaceborneSensor === 'gedi' && activeGedi ? (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
-                <div className="md:col-span-4">
+                <div className="md:col-span-4 order-2 md:order-1">
                   <GediWaveformMiniPlot footprint={activeGedi} />
                 </div>
-                <div className="md:col-span-3 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between gap-1.5 text-xs">
+                <div className="md:col-span-3 order-3 md:order-2 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between gap-1.5 text-xs">
                   <div className="text-slate-200 font-medium leading-tight">
-                    25 m Footprint Metrics
+                    GEDI 25 m Waveform Metrics
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 font-mono-data">
                     <div>
@@ -1503,12 +1648,52 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                       <div className="text-amber-400 font-semibold">{activeGedi.rh25M} m</div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-slate-400 font-sans">Ground Z</div>
-                      <div className="text-slate-200">{activeGedi.groundY} m</div>
+                      <div className="text-[11px] text-slate-400 font-sans">Wavelength</div>
+                      <div className="text-slate-200">1064 nm</div>
                     </div>
                   </div>
                 </div>
-                <div className="md:col-span-5">
+                <div className="md:col-span-5 order-1 md:order-3">
+                  <IssLiveTrackPanel
+                    orbit={issOrbit}
+                    activeDataset={dataset}
+                    probe={selectedMapProbe}
+                    onSelectMapPoint={onSelectMapPoint}
+                    onClearProbe={onClearMapProbe}
+                    onExpandMap={onExpandIssMap}
+                    onSampleBiome={onSampleIssBiome}
+                  />
+                </div>
+              </div>
+            ) : isSpaceborne && spaceborneSensor === 'icesat2' && activeIcesatTrack ? (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
+                <div className="md:col-span-4 order-2 md:order-1">
+                  <IcesatPhotonPlot track={activeIcesatTrack} />
+                </div>
+                <div className="md:col-span-3 order-3 md:order-2 bg-[#0B1117] border border-slate-800 rounded-lg p-2.5 flex flex-col justify-between gap-1.5 text-xs">
+                  <div className="text-slate-200 font-medium leading-tight">
+                    ATLAS 532 nm Photon Cloud
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 font-mono-data">
+                    <div>
+                      <div className="text-[11px] text-slate-400 font-sans">Canopy Signal</div>
+                      <div className="text-emerald-400 font-semibold">{activeIcesatTrack.signalCount} ph</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-400 font-sans">Ground Hits</div>
+                      <div className="text-amber-400 font-semibold">{activeIcesatTrack.groundCount} ph</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-400 font-sans">Solar Noise</div>
+                      <div className="text-pink-400 font-semibold">{activeIcesatTrack.noiseCount} ph</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-400 font-sans">P98 Height</div>
+                      <div className="text-sky-400 font-semibold">{activeIcesatTrack.p98CanopyM} m</div>
+                    </div>
+                  </div>
+                </div>
+                <div className="md:col-span-5 order-1 md:order-3">
                   <IssLiveTrackPanel
                     orbit={issOrbit}
                     activeDataset={dataset}
@@ -1558,7 +1743,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
         {/* MODE: PIPELINE */}
         {mode === 'pipeline' && (
           <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto subtle-scroll pb-0.5">
               {PIPELINE_STAGES.map((st) => {
                 const active = pipelineStage === st.id;
                 return (
@@ -1661,6 +1846,17 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   </div>
                 </div>
               )}
+
+              {pipelineStage === 'calibration' && (
+                <div className="w-full">
+                  <AllometryCalibrationPanel
+                    dataset={dataset}
+                    metrics={metrics}
+                    selectedObject={selectedObject}
+                    onCalibrationInteracted={onCalibrationInteracted}
+                  />
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1669,7 +1865,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
         {mode === 'disturbances' && (
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 p-1 bg-[#0B1117] border border-slate-800 rounded-lg overflow-x-auto max-w-full">
+              <div className="flex items-center gap-1 p-1 bg-[#0B1117] border border-slate-800 rounded-lg overflow-x-auto subtle-scroll max-w-full">
                 {(
                   [
                     { id: 'fire', Icon: Flame, label: 'Wildfire' },
@@ -1698,7 +1894,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <div className="flex items-center gap-1 p-1 bg-[#0B1117] border border-slate-800 rounded-lg overflow-x-auto max-w-full">
+                <div className="flex items-center gap-1 p-1 bg-[#0B1117] border border-slate-800 rounded-lg overflow-x-auto subtle-scroll max-w-full">
                   {DISTURBANCE_PHASES.map((p) => {
                     const active = disturbancePhase === p.phase;
                     return (
@@ -1795,7 +1991,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
 
         {/* Shared Utility Toolbar */}
         <div className="mt-2 pt-2 sm:mt-2.5 sm:pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5">
+          <div className="flex items-center gap-1 overflow-x-auto subtle-scroll max-w-full pb-0.5">
             <span className="text-slate-400 mr-0.5 shrink-0">View:</span>
             {CAMERA_PRESETS.map((cp) => (
               <button
@@ -1810,7 +2006,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
           </div>
 
           {mode !== 'pipeline' && mode !== 'disturbances' && !isSpaceborne && (
-            <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5">
+            <div className="flex items-center gap-1 overflow-x-auto subtle-scroll max-w-full pb-0.5">
               <span className="text-slate-400 mr-0.5 shrink-0">Color:</span>
               {COLOR_OPTIONS.map((opt) => (
                 <button
@@ -1830,12 +2026,14 @@ export const ControlDock: React.FC<ControlDockProps> = ({
           )}
 
           {isSpaceborne && (
-            <span className="text-[11px] text-amber-300/90">
-              Tap any 25 m waveform cylinder in 3D to inspect RH98 / RH50
+            <span className={`text-[11px] ${spaceborneSensor === 'icesat2' ? 'text-cyan-300/90' : 'text-amber-300/90'}`}>
+              {spaceborneSensor === 'icesat2'
+                ? 'Tap Beam 1L or 1R curtain in 3D to compare Strong vs. Weak photon tracks'
+                : 'Tap any 25 m waveform cylinder in 3D to inspect RH98 / RH50'}
             </span>
           )}
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             {!isSpaceborne && (
               <label className="flex items-center gap-1.5 text-slate-400">
                 <span>Point Ø</span>

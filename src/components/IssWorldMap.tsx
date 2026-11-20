@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { feature } from 'topojson-client';
+import type * as GeoJSON from 'geojson';
+import countriesAtlas from 'world-atlas/countries-110m.json';
 import {
   Crosshair,
   Globe2,
-  Layers,
   LocateFixed,
-  MapPin,
+  Map as MapIcon,
   Maximize2,
+  Mountain,
+  MapPin,
   Satellite,
   X,
 } from 'lucide-react';
@@ -18,9 +22,59 @@ import { classifyOverpassBiome } from '../utils/orbitalAndBudget';
 const TRANSPARENT_TILE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-const CARTO_DARK_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{y}/{x}{r}.png';
-const ESRI_SAT_URL =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+// 100% open-source raster basemap options (ODbL / CC-BY-SA) paired with bundled Public Domain Natural Earth vectors
+const OSM_STANDARD_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OPENTOPO_URL = 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png';
+
+function clampGeoLat(lat: number): number {
+  return Math.max(-84.5, Math.min(84.5, lat));
+}
+
+function shiftRing(ring: number[][], offsetLon: number): number[][] {
+  return ring.map(([lon, lat]) => [lon + offsetLon, clampGeoLat(lat)]);
+}
+
+function buildWrappedWorldGeoJson(): GeoJSON.FeatureCollection {
+  type AtlasShape = Parameters<typeof feature>[0] & {
+    objects: { countries: Parameters<typeof feature>[1] };
+  };
+  const topology = countriesAtlas as unknown as AtlasShape;
+  const base = feature(
+    topology,
+    topology.objects.countries,
+  ) as unknown as GeoJSON.FeatureCollection;
+
+  const features: GeoJSON.Feature[] = [];
+  for (const offsetLon of [-360, 0, 360]) {
+    for (const f of base.features) {
+      if (!f.geometry) continue;
+      if (f.geometry.type === 'Polygon') {
+        features.push({
+          type: 'Feature',
+          properties: f.properties,
+          geometry: {
+            type: 'Polygon',
+            coordinates: f.geometry.coordinates.map((ring) => shiftRing(ring, offsetLon)),
+          },
+        });
+      } else if (f.geometry.type === 'MultiPolygon') {
+        features.push({
+          type: 'Feature',
+          properties: f.properties,
+          geometry: {
+            type: 'MultiPolygon',
+            coordinates: f.geometry.coordinates.map((poly) =>
+              poly.map((ring) => shiftRing(ring, offsetLon)),
+            ),
+          },
+        });
+      }
+    }
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+const WORLD_GEOJSON = buildWrappedWorldGeoJson();
 
 export interface MapProbePoint {
   lat: number;
@@ -69,21 +123,21 @@ function splitTrackAcrossAntimeridian(
 }
 
 function createIssIcon(large: boolean): L.DivIcon {
-  const sz = large ? 34 : 24;
+  const sz = large ? 36 : 26;
   const half = sz / 2;
   const svg = large
-    ? `<svg width="34" height="34" viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="17" cy="17" r="14" stroke="#38BDF8" stroke-width="1.5" stroke-dasharray="3 2" fill="rgba(56,189,248,0.12)" />
-        <rect x="6" y="13.5" width="7" height="7" rx="1" fill="#F59E0B" stroke="#0B1117" stroke-width="1"/>
-        <rect x="21" y="13.5" width="7" height="7" rx="1" fill="#F59E0B" stroke="#0B1117" stroke-width="1"/>
-        <line x1="13" y1="17" x2="21" y2="17" stroke="#E2E8F0" stroke-width="2.2"/>
-        <circle cx="17" cy="17" r="3.4" fill="#38BDF8" stroke="#0B1117" stroke-width="1.2"/>
+    ? `<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="18" cy="18" r="15" stroke="#38BDF8" stroke-width="1.6" stroke-dasharray="3 2" fill="rgba(56,189,248,0.16)" />
+        <rect x="6" y="14" width="7.5" height="8" rx="1" fill="#F59E0B" stroke="#0B1117" stroke-width="1"/>
+        <rect x="22.5" y="14" width="7.5" height="8" rx="1" fill="#F59E0B" stroke="#0B1117" stroke-width="1"/>
+        <line x1="13.5" y1="18" x2="22.5" y2="18" stroke="#E2E8F0" stroke-width="2.4"/>
+        <circle cx="18" cy="18" r="3.8" fill="#38BDF8" stroke="#0B1117" stroke-width="1.2"/>
       </svg>`
-    : `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="12" cy="12" r="10" stroke="#38BDF8" stroke-width="1.3" fill="rgba(56,189,248,0.14)" />
-        <rect x="4.5" y="9.5" width="4.5" height="5" rx="0.8" fill="#F59E0B" />
-        <rect x="15" y="9.5" width="4.5" height="5" rx="0.8" fill="#F59E0B" />
-        <circle cx="12" cy="12" r="2.6" fill="#38BDF8" />
+    : `<svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="13" cy="13" r="11" stroke="#38BDF8" stroke-width="1.4" fill="rgba(56,189,248,0.18)" />
+        <rect x="4.5" y="10" width="5" height="6" rx="0.8" fill="#F59E0B" />
+        <rect x="16.5" y="10" width="5" height="6" rx="0.8" fill="#F59E0B" />
+        <circle cx="13" cy="13" r="3" fill="#38BDF8" />
       </svg>`;
 
   return L.divIcon({
@@ -96,8 +150,8 @@ function createIssIcon(large: boolean): L.DivIcon {
 
 function createProbeIcon(): L.DivIcon {
   const svg = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <circle cx="12" cy="12" r="8" stroke="#10B981" stroke-width="1.6" fill="rgba(16,185,129,0.18)"/>
-    <circle cx="12" cy="12" r="3" fill="#10B981"/>
+    <circle cx="12" cy="12" r="8" stroke="#10B981" stroke-width="1.8" fill="rgba(16,185,129,0.22)"/>
+    <circle cx="12" cy="12" r="3.2" fill="#10B981"/>
     <line x1="12" y1="1.5" x2="12" y2="6" stroke="#34D399" stroke-width="1.5"/>
     <line x1="12" y1="18" x2="12" y2="22.5" stroke="#34D399" stroke-width="1.5"/>
     <line x1="1.5" y1="12" x2="6" y2="12" stroke="#34D399" stroke-width="1.5"/>
@@ -114,7 +168,7 @@ function createProbeIcon(): L.DivIcon {
 function createWaypointIcon(): L.DivIcon {
   return L.divIcon({
     className: '',
-    html: `<div style="width:10px;height:10px;border-radius:9999px;background:#34D399;border:2px solid #0B1117;box-shadow:0 0 0 2px rgba(16,185,129,0.35);cursor:pointer;"></div>`,
+    html: `<div style="width:10px;height:10px;border-radius:9999px;background:#34D399;border:2px solid #0B1117;box-shadow:0 0 0 2px rgba(16,185,129,0.45);cursor:pointer;"></div>`,
     iconSize: [10, 10],
     iconAnchor: [5, 5],
   });
@@ -126,28 +180,84 @@ function normalizeLon(lon: number): number {
   return Number(l.toFixed(2));
 }
 
-function addOrbitalEnvelopeLines(map: L.Map) {
+const VECTOR_LAND_STYLE: L.PathOptions = {
+  color: '#38bdf8',
+  weight: 0.75,
+  opacity: 0.5,
+  fillColor: '#1d354d',
+  fillOpacity: 0.92,
+};
+
+const OVERLAY_LAND_STYLE: L.PathOptions = {
+  color: '#38bdf8',
+  weight: 0.7,
+  opacity: 0.32,
+  fillColor: '#1d354d',
+  fillOpacity: 0.04,
+};
+
+function addOpenSourceWorldBase(
+  map: L.Map,
+  options: { compact: boolean; withAttribution: boolean },
+): L.GeoJSON {
+  const graticuleGroup = L.layerGroup().addTo(map);
+  const latStep = options.compact ? 45 : 30;
+  const lonStep = options.compact ? 60 : 30;
+
+  for (let lat = -latStep * 2; lat <= latStep * 2; lat += latStep) {
+    if (lat === 0) continue;
+    L.polyline(
+      [
+        [lat, -540],
+        [lat, 540],
+      ],
+      { color: '#1e3a5f', weight: 0.7, opacity: 0.42, interactive: false },
+    ).addTo(graticuleGroup);
+  }
+
+  for (let lon = -360; lon <= 360; lon += lonStep) {
+    L.polyline(
+      [
+        [-84.5, lon],
+        [84.5, lon],
+      ],
+      { color: '#1e3a5f', weight: 0.7, opacity: 0.38, interactive: false },
+    ).addTo(graticuleGroup);
+  }
+
+  // Equator & NASA GEDI orbital latitude swath bounds (+/-51.64 deg)
   L.polyline(
     [
-      [0, -180],
-      [0, 180],
+      [0, -540],
+      [0, 540],
     ],
-    { color: '#334155', weight: 1, opacity: 0.45, interactive: false },
-  ).addTo(map);
+    { color: '#475569', weight: 1, opacity: 0.65, interactive: false },
+  ).addTo(graticuleGroup);
+
   L.polyline(
     [
-      [51.64, -180],
-      [51.64, 180],
+      [51.64, -540],
+      [51.64, 540],
     ],
-    { color: '#475569', weight: 1, dashArray: '4 4', opacity: 0.6, interactive: false },
-  ).addTo(map);
+    { color: '#94a3b8', weight: 1.05, dashArray: '4 4', opacity: 0.65, interactive: false },
+  ).addTo(graticuleGroup);
+
   L.polyline(
     [
-      [-51.64, -180],
-      [-51.64, 180],
+      [-51.64, -540],
+      [-51.64, 540],
     ],
-    { color: '#475569', weight: 1, dashArray: '4 4', opacity: 0.6, interactive: false },
-  ).addTo(map);
+    { color: '#94a3b8', weight: 1.05, dashArray: '4 4', opacity: 0.65, interactive: false },
+  ).addTo(graticuleGroup);
+
+  // Public Domain Natural Earth 110m countries layer (zero external tiles or license restrictions)
+  const countriesLayer = L.geoJSON(WORLD_GEOJSON, {
+    interactive: false,
+    style: () => VECTOR_LAND_STYLE,
+    attribution: options.withAttribution ? 'Natural Earth (Public Domain)' : undefined,
+  }).addTo(map);
+
+  return countriesLayer;
 }
 
 /* ------------------------------------------------------------------
@@ -173,6 +283,7 @@ export const IssMiniLeafletMap: React.FC<IssMiniLeafletMapProps> = ({
   const issMarkerRef = useRef<L.Marker | null>(null);
   const probeMarkerRef = useRef<L.Marker | null>(null);
   const trackLayerRef = useRef<L.LayerGroup | null>(null);
+  const fittedOnceRef = useRef(false);
   const onSelectProbeRef = useRef(onSelectProbe);
   const onClickIssRef = useRef(onClickIssMarker);
   onSelectProbeRef.current = onSelectProbe;
@@ -181,24 +292,25 @@ export const IssMiniLeafletMap: React.FC<IssMiniLeafletMapProps> = ({
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    fittedOnceRef.current = false;
 
     const map = L.map(el, {
-      center: [orbit.latitude, orbit.longitude],
-      zoom: 1,
-      minZoom: 1,
-      maxZoom: 8,
+      center: [10, 0],
+      zoom: 0,
+      minZoom: -1,
+      maxZoom: 6,
+      zoomSnap: 0.1,
       zoomControl: false,
       attributionControl: false,
       worldCopyJump: true,
+      maxBounds: [
+        [-84, -220],
+        [84, 220],
+      ],
+      maxBoundsViscosity: 0.85,
     });
 
-    L.tileLayer(CARTO_DARK_URL, {
-      subdomains: 'abcd',
-      maxZoom: 19,
-      errorTileUrl: TRANSPARENT_TILE,
-    }).addTo(map);
-
-    addOrbitalEnvelopeLines(map);
+    addOpenSourceWorldBase(map, { compact: true, withAttribution: false });
 
     const trackGroup = L.layerGroup().addTo(map);
     trackLayerRef.current = trackGroup;
@@ -206,6 +318,7 @@ export const IssMiniLeafletMap: React.FC<IssMiniLeafletMapProps> = ({
     const issMarker = L.marker([orbit.latitude, orbit.longitude], {
       icon: createIssIcon(false),
       title: 'Click ISS position for overpass details & full map',
+      zIndexOffset: 500,
     }).addTo(map);
     issMarker.on('click', (ev) => {
       L.DomEvent.stopPropagation(ev);
@@ -219,12 +332,33 @@ export const IssMiniLeafletMap: React.FC<IssMiniLeafletMapProps> = ({
       onSelectProbeRef.current(lat, lon);
     });
 
-    mapRef.current = map;
+    const syncSizeAndFit = () => {
+      map.invalidateSize({ animate: false });
+      if (!fittedOnceRef.current && el.clientWidth > 0 && el.clientHeight > 0) {
+        map.fitBounds(
+          [
+            [-58, -168],
+            [72, 168],
+          ],
+          { animate: false },
+        );
+        fittedOnceRef.current = true;
+      }
+    };
 
-    const resizeTimer = window.setTimeout(() => map.invalidateSize(), 120);
+    mapRef.current = map;
+    syncSizeAndFit();
+
+    const ro = new ResizeObserver(syncSizeAndFit);
+    ro.observe(el);
+
+    const raf = requestAnimationFrame(syncSizeAndFit);
+    const resizeTimer = window.setTimeout(syncSizeAndFit, 160);
 
     return () => {
+      cancelAnimationFrame(raf);
       window.clearTimeout(resizeTimer);
+      ro.disconnect();
       map.remove();
       mapRef.current = null;
       issMarkerRef.current = null;
@@ -244,8 +378,8 @@ export const IssMiniLeafletMap: React.FC<IssMiniLeafletMapProps> = ({
     for (const seg of splitTrackAcrossAntimeridian(orbit.trackPoints)) {
       L.polyline(seg, {
         color: '#f59e0b',
-        weight: 1.8,
-        opacity: 0.85,
+        weight: 2,
+        opacity: 0.92,
         interactive: false,
       }).addTo(trackGroup);
     }
@@ -267,6 +401,7 @@ export const IssMiniLeafletMap: React.FC<IssMiniLeafletMapProps> = ({
       probeMarkerRef.current = L.marker([probe.lat, probe.lon], {
         icon: createProbeIcon(),
         title: `${probe.regionLabel} (${formatCoord(probe.lat, probe.lon)})`,
+        zIndexOffset: 400,
       }).addTo(map);
     } else {
       probeMarkerRef.current.setLatLng([probe.lat, probe.lon]);
@@ -275,24 +410,24 @@ export const IssMiniLeafletMap: React.FC<IssMiniLeafletMapProps> = ({
 
   const handleCenterIss = (e: React.MouseEvent) => {
     e.stopPropagation();
-    mapRef.current?.setView([orbit.latitude, orbit.longitude], Math.max(2, mapRef.current.getZoom()), {
+    mapRef.current?.setView([orbit.latitude, orbit.longitude], 1.6, {
       animate: true,
     });
   };
 
   return (
-    <div className="relative w-full sm:w-[196px] h-[94px] shrink-0 rounded border border-slate-800 overflow-hidden bg-[#070B10]">
+    <div className="relative w-full sm:w-[208px] h-[102px] shrink-0 rounded border border-slate-700/80 overflow-hidden bg-[#0A1929]">
       <div
         ref={containerRef}
-        className="w-full h-full canopy-leaflet"
-        aria-label="Interactive world map showing live ISS position. Click anywhere to inspect location."
+        className="absolute inset-0 canopy-leaflet"
+        aria-label="Interactive open-source world map showing live ISS position. Click anywhere to inspect location."
       />
       <div className="pointer-events-none absolute top-1 right-1 z-[900] flex items-center gap-1">
         <button
           type="button"
           onClick={handleCenterIss}
-          title="Center map on ISS"
-          aria-label="Center map on ISS"
+          title="Zoom to ISS"
+          aria-label="Zoom to ISS"
           className="pointer-events-auto p-1 rounded bg-[#0F1722]/90 border border-slate-700 text-sky-400 hover:text-white hover:border-sky-500 cursor-pointer"
         >
           <LocateFixed className="w-3 h-3" />
@@ -326,6 +461,8 @@ interface IssWorldMapModalProps {
   onClose: () => void;
 }
 
+type BasemapStyle = 'vector' | 'osm' | 'topo';
+
 export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
   orbit,
   activeDataset,
@@ -336,13 +473,14 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const darkLayerRef = useRef<L.TileLayer | null>(null);
-  const satLayerRef = useRef<L.TileLayer | null>(null);
+  const vectorLayerRef = useRef<L.GeoJSON | null>(null);
+  const osmLayerRef = useRef<L.TileLayer | null>(null);
+  const topoLayerRef = useRef<L.TileLayer | null>(null);
   const issMarkerRef = useRef<L.Marker | null>(null);
   const probeMarkerRef = useRef<L.Marker | null>(null);
   const trackLayerRef = useRef<L.LayerGroup | null>(null);
 
-  const [basemap, setBasemap] = useState<'dark' | 'satellite'>('dark');
+  const [basemap, setBasemap] = useState<BasemapStyle>('vector');
   const [followIss, setFollowIss] = useState(false);
   const [focusTarget, setFocusTarget] = useState<'iss' | 'probe'>('iss');
 
@@ -367,26 +505,46 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
       minZoom: 1,
       maxZoom: 12,
       worldCopyJump: true,
+      maxBounds: [
+        [-84, -260],
+        [84, 260],
+      ],
+      maxBoundsViscosity: 0.85,
     });
 
-    const darkLayer = L.tileLayer(CARTO_DARK_URL, {
-      subdomains: 'abcd',
+    const countriesLayer = addOpenSourceWorldBase(map, {
+      compact: false,
+      withAttribution: true,
+    });
+    vectorLayerRef.current = countriesLayer;
+
+    const osmLayer = L.tileLayer(OSM_STANDARD_URL, {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      attribution: '&copy; OpenStreetMap contributors (ODbL)',
       errorTileUrl: TRANSPARENT_TILE,
     });
 
-    const satLayer = L.tileLayer(ESRI_SAT_URL, {
-      maxZoom: 18,
-      attribution: '&copy; Esri World Imagery',
+    const topoLayer = L.tileLayer(OPENTOPO_URL, {
+      subdomains: 'abc',
+      maxZoom: 17,
+      attribution: 'Map data: &copy; OpenStreetMap (ODbL), SRTM | Style: &copy; OpenTopoMap (CC-BY-SA)',
       errorTileUrl: TRANSPARENT_TILE,
     });
 
-    darkLayer.addTo(map);
-    darkLayerRef.current = darkLayer;
-    satLayerRef.current = satLayer;
+    const onTileLoaded = () => {
+      countriesLayer.setStyle(OVERLAY_LAND_STYLE);
+    };
+    const onTileError = () => {
+      countriesLayer.setStyle(VECTOR_LAND_STYLE);
+    };
 
-    addOrbitalEnvelopeLines(map);
+    osmLayer.on('tileload', onTileLoaded);
+    topoLayer.on('tileload', onTileLoaded);
+    osmLayer.on('tileerror', onTileError);
+    topoLayer.on('tileerror', onTileError);
+
+    osmLayerRef.current = osmLayer;
+    topoLayerRef.current = topoLayer;
 
     const trackGroup = L.layerGroup().addTo(map);
     trackLayerRef.current = trackGroup;
@@ -433,12 +591,24 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
     });
 
     mapRef.current = map;
-    const timer = window.setTimeout(() => map.invalidateSize(), 100);
+
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    ro.observe(el);
+
+    const raf = requestAnimationFrame(() => map.invalidateSize({ animate: false }));
+    const timer = window.setTimeout(() => map.invalidateSize({ animate: false }), 150);
 
     return () => {
+      cancelAnimationFrame(raf);
       window.clearTimeout(timer);
+      ro.disconnect();
       map.remove();
       mapRef.current = null;
+      vectorLayerRef.current = null;
+      osmLayerRef.current = null;
+      topoLayerRef.current = null;
       issMarkerRef.current = null;
       probeMarkerRef.current = null;
       trackLayerRef.current = null;
@@ -446,19 +616,29 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch basemap dynamically
+  // Switch open-source basemap layer cleanly
   useEffect(() => {
     const map = mapRef.current;
-    const darkLayer = darkLayerRef.current;
-    const satLayer = satLayerRef.current;
-    if (!map || !darkLayer || !satLayer) return;
+    const vectorLayer = vectorLayerRef.current;
+    const osmLayer = osmLayerRef.current;
+    const topoLayer = topoLayerRef.current;
+    if (!map || !vectorLayer || !osmLayer || !topoLayer) return;
 
-    if (basemap === 'dark') {
-      if (map.hasLayer(satLayer)) map.removeLayer(satLayer);
-      if (!map.hasLayer(darkLayer)) darkLayer.addTo(map);
+    [osmLayer, topoLayer].forEach((layer) => {
+      if (map.hasLayer(layer)) map.removeLayer(layer);
+    });
+
+    if (basemap === 'vector') {
+      vectorLayer.setStyle(VECTOR_LAND_STYLE);
+      vectorLayer.bringToBack();
+    } else if (basemap === 'osm') {
+      vectorLayer.setStyle(OVERLAY_LAND_STYLE);
+      osmLayer.addTo(map);
+      osmLayer.bringToBack();
     } else {
-      if (map.hasLayer(darkLayer)) map.removeLayer(darkLayer);
-      if (!map.hasLayer(satLayer)) satLayer.addTo(map);
+      vectorLayer.setStyle(OVERLAY_LAND_STYLE);
+      topoLayer.addTo(map);
+      topoLayer.bringToBack();
     }
   }, [basemap]);
 
@@ -470,21 +650,24 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
     if (!map || !issMarker || !trackGroup) return;
 
     issMarker.setLatLng([orbit.latitude, orbit.longitude]);
-    issMarker.bindPopup(
-      `<div style="font-size:12px;line-height:1.45;min-width:190px">
-        <div style="font-weight:700;color:#38BDF8">ISS / GEDI Live Sub-Satellite</div>
-        <div style="font-family:monospace;font-size:11px;color:#E2E8F0;margin-top:2px">${formatCoord(orbit.latitude, orbit.longitude)}</div>
-        <div style="color:#CBD5E1;margin-top:4px">${orbit.overpassRegionLabel}</div>
-        <div style="color:#FBBF24;font-size:11px;margin-top:2px">Alt: ${orbit.altitudeKm} km · Vel: ${orbit.velocityKmS} km/s</div>
-      </div>`,
-    );
+    const issPopupHtml = `<div style="font-size:12px;line-height:1.45;min-width:190px">
+      <div style="font-weight:700;color:#38BDF8">ISS / GEDI Live Sub-Satellite</div>
+      <div style="font-family:monospace;font-size:11px;color:#E2E8F0;margin-top:2px">${formatCoord(orbit.latitude, orbit.longitude)}</div>
+      <div style="color:#CBD5E1;margin-top:4px">${orbit.overpassRegionLabel}</div>
+      <div style="color:#FBBF24;font-size:11px;margin-top:2px">Alt: ${orbit.altitudeKm} km · Vel: ${orbit.velocityKmS} km/s</div>
+    </div>`;
+    if (issMarker.getPopup()) {
+      issMarker.setPopupContent(issPopupHtml);
+    } else {
+      issMarker.bindPopup(issPopupHtml);
+    }
 
     trackGroup.clearLayers();
     for (const seg of splitTrackAcrossAntimeridian(orbit.trackPoints)) {
       L.polyline(seg, {
         color: '#f59e0b',
         weight: 2.5,
-        opacity: 0.9,
+        opacity: 0.92,
         interactive: false,
       }).addTo(trackGroup);
     }
@@ -517,16 +700,19 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
     }
 
     const inGediSwath = Math.abs(probe.lat) <= 51.64;
-    probeMarkerRef.current.bindPopup(
-      `<div style="font-size:12px;line-height:1.45;min-width:190px">
-        <div style="font-weight:700;color:#34D399">Target Probe</div>
-        <div style="font-family:monospace;font-size:11px;color:#E2E8F0;margin-top:2px">${formatCoord(probe.lat, probe.lon)}</div>
-        <div style="color:#CBD5E1;margin-top:4px">${probe.regionLabel}</div>
-        <div style="color:${inGediSwath ? '#38BDF8' : '#F59E0B'};font-size:11px;margin-top:2px">
-          ${inGediSwath ? 'Inside GEDI ±51.6° swath' : 'Outside GEDI ±51.6° (Polar: ICESat-2)'}
-        </div>
-      </div>`,
-    );
+    const probePopupHtml = `<div style="font-size:12px;line-height:1.45;min-width:190px">
+      <div style="font-weight:700;color:#34D399">Target Probe</div>
+      <div style="font-family:monospace;font-size:11px;color:#E2E8F0;margin-top:2px">${formatCoord(probe.lat, probe.lon)}</div>
+      <div style="color:#CBD5E1;margin-top:4px">${probe.regionLabel}</div>
+      <div style="color:${inGediSwath ? '#38BDF8' : '#F59E0B'};font-size:11px;margin-top:2px">
+        ${inGediSwath ? 'Inside GEDI ±51.6° swath' : 'Outside GEDI ±51.6° (Polar: ICESat-2)'}
+      </div>
+    </div>`;
+    if (probeMarkerRef.current.getPopup()) {
+      probeMarkerRef.current.setPopupContent(probePopupHtml);
+    } else {
+      probeMarkerRef.current.bindPopup(probePopupHtml);
+    }
   }, [probe]);
 
   const handleCenterOnIss = () => {
@@ -567,52 +753,67 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Interactive ISS Orbital Track and Global GEDI Map"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2.5 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4 md:p-5"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl bg-[#0F1722] border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-5xl h-[92dvh] max-h-[820px] min-h-[260px] sm:min-h-[400px] bg-[#0F1722] border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Satellite className="w-4 h-4 text-amber-400 shrink-0" />
-            <div>
-              <h2 className="text-sm sm:text-base font-display font-semibold text-slate-100 leading-tight">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-display font-semibold text-slate-100 leading-tight truncate">
                 ISS / NASA GEDI Orbital Ground Track
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-400 line-clamp-1">
                 Click the ISS marker or anywhere on Earth to inspect GEDI swath coverage (±51.64°) &amp; sample biomes in 3D
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 p-0.5 bg-[#0B1117] border border-slate-800 rounded-md text-xs">
+          <div className="flex items-center gap-2 max-w-full">
+            <div className="flex items-center gap-1 p-0.5 bg-[#0B1117] border border-slate-800 rounded-md text-xs overflow-x-auto subtle-scroll max-w-full">
               <button
                 type="button"
-                onClick={() => setBasemap('dark')}
-                className={`flex items-center gap-1 px-2 py-1 rounded transition-colors cursor-pointer whitespace-nowrap ${
-                  basemap === 'dark'
+                onClick={() => setBasemap('vector')}
+                title="Natural Earth 110m Public Domain vector map"
+                className={`flex items-center gap-1 px-2 py-1 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  basemap === 'vector'
                     ? 'bg-sky-500 text-slate-950 font-semibold'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Globe2 className="w-3.5 h-3.5" />
-                <span>Dark Map</span>
+                <span>Natural Earth</span>
               </button>
               <button
                 type="button"
-                onClick={() => setBasemap('satellite')}
-                className={`flex items-center gap-1 px-2 py-1 rounded transition-colors cursor-pointer whitespace-nowrap ${
-                  basemap === 'satellite'
+                onClick={() => setBasemap('osm')}
+                title="OpenStreetMap (ODbL)"
+                className={`flex items-center gap-1 px-2 py-1 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  basemap === 'osm'
+                    ? 'bg-sky-400 text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+                <span>OpenStreetMap</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBasemap('topo')}
+                title="OpenTopoMap elevation contours (CC-BY-SA)"
+                className={`flex items-center gap-1 px-2 py-1 rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  basemap === 'topo'
                     ? 'bg-emerald-500 text-slate-950 font-semibold'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Satellite</span>
+                <Mountain className="w-3.5 h-3.5" />
+                <span>OpenTopo</span>
               </button>
             </div>
 
@@ -620,7 +821,7 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close ISS World Map"
-              className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -628,7 +829,7 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
         </div>
 
         {/* Quick Actions & Waypoints Bar */}
-        <div className="px-4 py-2 bg-[#0B1117] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-3 sm:px-4 py-2 bg-[#0B1117] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -652,7 +853,7 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto subtle-scroll max-w-full pb-0.5">
             <span className="text-slate-400 shrink-0">Reference Sites:</span>
             {BIOME_WAYPOINTS.map((wp) => (
               <button
@@ -669,12 +870,12 @@ export const IssWorldMapModal: React.FC<IssWorldMapModalProps> = ({
         </div>
 
         {/* Interactive Leaflet Map Surface */}
-        <div className="relative flex-1 min-h-[290px] h-[54vh] bg-[#070B10]">
-          <div ref={containerRef} className="w-full h-full canopy-leaflet" />
+        <div className="relative flex-1 min-h-[150px] sm:min-h-[260px] w-full bg-[#0A1929] overflow-hidden">
+          <div ref={containerRef} className="absolute inset-0 canopy-leaflet" />
         </div>
 
         {/* Footer Telemetry & Load Biome in 3D CTA */}
-        <div className="px-4 py-3 border-t border-slate-800 bg-[#0F1722] flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-t border-slate-800 bg-[#0F1722] flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 text-xs shrink-0">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <div>
               <div className="text-[11px] text-slate-400">{activeInspection.title}</div>

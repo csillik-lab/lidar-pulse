@@ -100,10 +100,16 @@ input[type='range'].lidar-slider::-moz-range-thumb {
   }
 }
 
-/* Leaflet Dark Telemetry Map Overrides */
+/* Leaflet Open-Source Telemetry Map Overrides */
 .leaflet-container.canopy-leaflet {
-  background: #070b10;
+  background: #0a1929;
   font-family: var(--font-sans);
+}
+
+.canopy-leaflet .leaflet-tile,
+.canopy-leaflet img.leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
 }
 
 .canopy-leaflet .leaflet-control-attribution {

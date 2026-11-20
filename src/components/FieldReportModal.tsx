@@ -62,7 +62,7 @@ export const FieldReportModal: React.FC<FieldReportModalProps> = ({
   };
 
   const handleCopySummary = async () => {
-    const text = `CanopyPulse · Csillik Remote Sensing Lab (lab.csillik.com)\nRank: ${rank.current} (${xp} XP) · Badges: ${earnedBadges}/${totalBadges}\nDataset: ${DATASET_SPECS[dataset].name} · Platform: ${platform.toUpperCase()}\nAboveground Carbon: ${metrics.carbonMgHa} Mg/ha · Max Structure Height: ${metrics.maxCanopyHeightM} m`;
+    const text = `LidarPulse · Csillik Remote Sensing Lab (lab.csillik.com)\nRank: ${rank.current} (${xp} XP) · Badges: ${earnedBadges}/${totalBadges}\nDataset: ${DATASET_SPECS[dataset].name} · Platform: ${platform.toUpperCase()}\nAboveground Carbon: ${metrics.carbonMgHa} Mg/ha · Max Structure Height: ${metrics.maxCanopyHeightM} m`;
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -77,45 +77,45 @@ export const FieldReportModal: React.FC<FieldReportModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Shareable LiDAR Field Mission Card"
-      className="fixed inset-0 z-50 bg-[#0B1117]/85 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0B1117]/85 flex items-center justify-center p-2 sm:p-4"
     >
-      <div className="max-w-3xl w-full bg-[#0F1722] border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
-          <div>
+      <div className="max-w-3xl w-full max-h-[92dvh] bg-[#0F1722] border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col">
+        <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-display font-semibold text-slate-100">
               Shareable LiDAR Field Mission Card
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] sm:text-xs text-slate-400">
               1200×630 telemetry card featuring your current site carbon stock, rank, and badge progress.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-slate-800 cursor-pointer shrink-0"
             aria-label="Close field card modal"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 bg-[#070B10] flex items-center justify-center">
+        <div className="p-3 sm:p-4 bg-[#070B10] flex items-center justify-center overflow-y-auto subtle-scroll min-h-0">
           {imageUrl ? (
             <img
               src={imageUrl}
-              alt="CanopyPulse 1200x630 telemetry mission card"
-              className="w-full h-auto rounded-lg border border-slate-800 shadow-lg"
+              alt="LidarPulse 1200x630 telemetry mission card"
+              className="w-full max-h-[54dvh] object-contain rounded-lg border border-slate-800 shadow-lg"
             />
           ) : (
             <div className="py-12 text-xs text-slate-400">Rendering telemetry card...</div>
           )}
         </div>
 
-        <div className="px-4 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <span className="text-xs text-slate-400 font-mono-data">
             {rank.current} · {earnedBadges}/{totalBadges} Badges · {xp} XP
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleCopySummary}

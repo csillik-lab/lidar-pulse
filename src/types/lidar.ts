@@ -61,7 +61,17 @@ export interface DisturbanceSummary {
 
 export type ColorMode = 'elevation' | 'return' | 'classification' | 'rgb' | 'treeId';
 
-export type PipelineStage = 'raw' | 'ground' | 'chm' | 'segmentation' | 'dynamics';
+export type PhysicsSubTab = 'waveform' | 'budget' | 'wavelength';
+
+export type SpaceborneSensor = 'gedi' | 'icesat2';
+
+export type PipelineStage =
+  | 'raw'
+  | 'ground'
+  | 'chm'
+  | 'segmentation'
+  | 'dynamics'
+  | 'calibration';
 
 export type DynamicsYear = 2016 | 2021 | 2026;
 
@@ -78,7 +88,10 @@ export type BadgeId =
   | 'carbon-tracker'
   | 'campaign-commander'
   | 'disturbance-ecologist'
-  | 'photon-economist';
+  | 'photon-economist'
+  | 'orbital-calibrator'
+  | 'survey-diagnostician'
+  | 'scholar';
 
 export interface BadgeDef {
   id: BadgeId;
@@ -183,6 +196,30 @@ export interface GediFootprintData {
   dominantCover: 'Dense Canopy' | 'Canopy Gap' | 'Urban Roof + Street' | 'Steep Slope';
 }
 
+export interface IcesatPhotonPoint {
+  alongM: number; // 0..42 m along track
+  x: number;
+  z: number;
+  elevM: number;
+  heightAboveGroundM: number;
+  category: 'canopy' | 'ground' | 'noise';
+}
+
+export interface IcesatTrackProfile {
+  trackId: 'A' | 'B';
+  label: string;
+  beamType: 'Strong Beam (4:1)' | 'Weak Beam';
+  xStart: number;
+  xEnd: number;
+  zStart: number;
+  zEnd: number;
+  photons: IcesatPhotonPoint[];
+  signalCount: number;
+  groundCount: number;
+  noiseCount: number;
+  p98CanopyM: number;
+}
+
 export interface TlsStemSlicePoint {
   x: number;
   z: number;
@@ -236,7 +273,7 @@ export interface FieldChallenge {
   id: string;
   title: string;
   badgeId: BadgeId;
-  dataset: DatasetId;
+  dataset?: DatasetId;
   mode: AppMode;
   objective: string;
 }

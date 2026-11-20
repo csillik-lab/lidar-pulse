@@ -26,7 +26,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
   return (
     <aside
       aria-label="Interactive LiDAR Tutorial"
-      className="absolute top-2.5 left-2.5 right-2.5 sm:left-auto sm:top-3 sm:right-3 z-30 sm:w-[350px] max-h-[46vh] sm:max-h-[68vh] overflow-y-auto subtle-scroll bg-[#0F1722]/96 border border-slate-800 rounded-xl shadow-2xl p-3.5 sm:p-4 flex flex-col gap-2.5 sm:gap-3"
+      className="absolute top-2.5 left-2.5 right-2.5 sm:left-auto sm:top-3 sm:right-3 z-30 sm:w-[340px] md:w-[360px] max-h-[min(44dvh,calc(100dvh-185px))] sm:max-h-[min(68dvh,calc(100dvh-160px))] overflow-y-auto subtle-scroll bg-[#0F1722]/96 border border-slate-800 rounded-xl shadow-2xl p-3.5 sm:p-4 flex flex-col gap-2.5 sm:gap-3"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs">

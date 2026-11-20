@@ -88,11 +88,11 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Remote Sensing Glossary"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-2.5 sm:p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-2 sm:p-4"
     >
-      <div className="w-full max-w-4xl h-[88vh] sm:h-[82vh] bg-[#0F1722] border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-4xl h-[92dvh] sm:h-[84dvh] max-h-[840px] bg-[#0F1722] border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
               <BookOpen className="w-4 h-4 text-sky-400 shrink-0" />
@@ -120,7 +120,7 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
         </div>
 
         {/* Search & Category Filter Bar */}
-        <div className="px-4 sm:px-6 py-3 border-b border-slate-800 bg-[#0B1117]/60 flex flex-col gap-2.5 shrink-0">
+        <div className="px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-800 bg-[#0B1117]/60 flex flex-col gap-2.5 shrink-0">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -143,7 +143,7 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto subtle-scroll pb-0.5">
             {GLOSSARY_CATEGORIES.map((cat) => {
               const active = category === cat.id;
               return (

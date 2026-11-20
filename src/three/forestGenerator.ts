@@ -8,6 +8,8 @@ import {
   DroneFlightPattern,
   DynamicsYear,
   GediFootprintData,
+  IcesatPhotonPoint,
+  IcesatTrackProfile,
   PulseReturnEvent,
   PulseSimulationResult,
   ScanPlatform,
@@ -451,6 +453,12 @@ export function buildCompositeObjectGroup(
     const rootBall = new THREE.Mesh(new THREE.DodecahedronGeometry(0.6, 1), materialSet.bark);
     rootBall.position.set(-0.2, 0.45, 0);
     group.add(rootBall);
+
+    if (obj.disturbanceRole === 'downed-log') {
+      const fallAzimuth =
+        obj.status2021 === 'windthrow' ? Math.atan2(0.47, 0.88) : obj.id * 1.7;
+      group.rotation.y = -fallAzimuth;
+    }
     return group;
   }
 
@@ -568,21 +576,46 @@ export function buildScannerRig(platform: ScanPlatform): THREE.Group {
     turret.position.y = 1.72;
     rig.add(turret);
   } else if (platform === 'als') {
-    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 4.6, 12), darkMetal);
-    fuselage.rotation.z = Math.PI / 2;
+    // Taper fuselage cleanly from front (+X, r=0.38) toward tail (-X, r=0.22)
+    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.22, 4.6, 14), darkMetal);
+    fuselage.rotation.z = -Math.PI / 2;
     rig.add(fuselage);
 
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.0, 12), anodizedBlue);
+    // Pointed forward nose cone extending along +X
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.25, 14), anodizedBlue);
     nose.rotation.z = -Math.PI / 2;
-    nose.position.x = 2.8;
+    nose.position.x = 2.925;
     rig.add(nose);
 
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 6.2), darkMetal);
-    wing.position.set(0.2, 0.12, 0);
+    // Cockpit windshield / canopy near forward fuselage (+X)
+    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.26, 0.44), lensGlass);
+    cockpit.position.set(1.25, 0.34, 0);
+    rig.add(cockpit);
+
+    // Main wings + twin forward-facing engine nacelles
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 6.4), darkMetal);
+    wing.position.set(0.35, 0.08, 0);
     rig.add(wing);
 
-    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.95, 0.08), anodizedBlue);
-    tailFin.position.set(-1.95, 0.52, 0);
+    for (const side of [-1, 1]) {
+      const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.9, 10), darkMetal);
+      nacelle.rotation.z = -Math.PI / 2;
+      nacelle.position.set(0.45, -0.02, side * 1.45);
+      rig.add(nacelle);
+
+      const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 10), anodizedBlue);
+      spinner.rotation.z = -Math.PI / 2;
+      spinner.position.set(1.07, -0.02, side * 1.45);
+      rig.add(spinner);
+    }
+
+    // Rear horizontal stabilizer & vertical tail fin at -X
+    const tailStabilizer = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.06, 2.4), darkMetal);
+    tailStabilizer.position.set(-1.98, 0.08, 0);
+    rig.add(tailStabilizer);
+
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.95, 0.08), anodizedBlue);
+    tailFin.position.set(-1.98, 0.54, 0);
     rig.add(tailFin);
 
     const sensorPod = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.35, 12), lensGlass);
@@ -1593,6 +1626,186 @@ export function generateGediFootprints(
       rh98M: Number(rh98M.toFixed(1)),
       waveform,
       dominantCover,
+    };
+  });
+}
+
+export function generateIcesatTracks(
+  dataset: DatasetId,
+  year: DynamicsYear,
+): IcesatTrackProfile[] {
+  const objects = generateSceneObjects(dataset, year);
+  const trees = objects.filter((o) => o.kind === 'tree' && o.status2021 !== 'windthrow');
+  const buildings = objects.filter((o) => o.kind === 'building');
+
+  const specs: {
+    trackId: 'A' | 'B';
+    label: string;
+    beamType: IcesatTrackProfile['beamType'];
+    xStart: number;
+    xEnd: number;
+    zStart: number;
+    zEnd: number;
+    strengthMul: number;
+  }[] = [
+    {
+      trackId: 'A',
+      label: 'Beam 1L · Strong (4:1)',
+      beamType: 'Strong Beam (4:1)',
+      xStart: -13.5,
+      xEnd: -9.0,
+      zStart: -21,
+      zEnd: 21,
+      strengthMul: 1.0,
+    },
+    {
+      trackId: 'B',
+      label: 'Beam 1R · Weak',
+      beamType: 'Weak Beam',
+      xStart: 9.0,
+      xEnd: 13.5,
+      zStart: -21,
+      zEnd: 21,
+      strengthMul: 0.42,
+    },
+  ];
+
+  return specs.map((spec, sIdx) => {
+    const rng = createRng(
+      9401 + sIdx * 719 + dataset.charCodeAt(0) * 131 + year * 17,
+    );
+    const photons: IcesatPhotonPoint[] = [];
+    const totalAlongM = 42;
+    const stepM = 0.65; // ~0.7 m ATLAS pulse spacing
+    const steps = Math.floor(totalAlongM / stepM);
+    const canopyHeights: number[] = [];
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const alongM = Number((t * totalAlongM).toFixed(2));
+      const baseX = THREE.MathUtils.lerp(spec.xStart, spec.xEnd, t);
+      const baseZ = THREE.MathUtils.lerp(spec.zStart, spec.zEnd, t);
+      // 13 m narrow footprint cross-track jitter (scaled ~2.2m on 52m plot)
+      const jitterX = (rng() - 0.5) * 2.1;
+      const px = baseX + jitterX;
+      const pz = baseZ;
+      const gy = groundHeightAt(px, pz, dataset);
+
+      // Check building roof along track
+      const hitBldg = buildings.find(
+        (b) =>
+          Math.abs(px - b.x) <= (b.widthM ?? 10) * 0.55 &&
+          Math.abs(pz - b.z) <= (b.depthM ?? 10) * 0.55,
+      );
+
+      if (hitBldg) {
+        const roofPhotons = Math.max(1, Math.round((2 + rng() * 3) * spec.strengthMul));
+        for (let k = 0; k < roofPhotons; k++) {
+          const h = hitBldg.heightM + (rng() - 0.5) * 0.35;
+          photons.push({
+            alongM,
+            x: px + (rng() - 0.5) * 0.6,
+            z: pz,
+            elevM: gy + h,
+            heightAboveGroundM: h,
+            category: 'canopy',
+          });
+          canopyHeights.push(h);
+        }
+      } else {
+        // Check intersecting trees
+        const nearTrees = trees.filter((tr) => {
+          const d = Math.hypot(px - tr.x, pz - tr.z);
+          return d <= (tr.crownRadiusM ?? 3.2) * 1.05;
+        });
+
+        let canopyDensity = 0;
+        for (const tr of nearTrees) {
+          const cr = tr.crownRadiusM ?? 3.2;
+          const d = Math.hypot(px - tr.x, pz - tr.z);
+          const radialFrac = Math.max(0, 1 - d / (cr * 1.08));
+          const maxLocalH =
+            tr.label === 'Spruce' || tr.label === 'Pine'
+              ? tr.heightM * (0.45 + 0.55 * radialFrac)
+              : tr.heightM * Math.pow(Math.max(0.08, radialFrac), 0.32);
+
+          canopyDensity += 0.6 + radialFrac * 0.5;
+          const pCount = Math.max(1, Math.round((1.5 + rng() * 2.5) * spec.strengthMul));
+          for (let k = 0; k < pCount; k++) {
+            // ATLAS 532 nm photons cluster heavily near upper crown envelope
+            const verticalFrac = 0.52 + Math.pow(rng(), 0.55) * 0.48;
+            const h = Math.max(0.5, maxLocalH * verticalFrac + (rng() - 0.5) * 0.6);
+            photons.push({
+              alongM,
+              x: px + (rng() - 0.5) * 0.85,
+              z: pz + (rng() - 0.5) * 0.35,
+              elevM: gy + h,
+              heightAboveGroundM: h,
+              category: 'canopy',
+            });
+            canopyHeights.push(h);
+          }
+        }
+
+        // Ground photon probability attenuated by dense tropical canopy
+        const groundProb =
+          dataset === 'rainforest'
+            ? Math.max(0.14, 0.72 - canopyDensity * 0.34)
+            : Math.max(0.24, 0.92 - canopyDensity * 0.25);
+
+        if (rng() < groundProb * (0.65 + 0.55 * spec.strengthMul)) {
+          const gCount = spec.trackId === 'A' && canopyDensity < 0.4 ? 2 : 1;
+          for (let k = 0; k < gCount; k++) {
+            const jitterY = (rng() - 0.5) * 0.32;
+            photons.push({
+              alongM,
+              x: px + (rng() - 0.5) * 0.7,
+              z: pz,
+              elevM: gy + jitterY,
+              heightAboveGroundM: Math.max(0, jitterY),
+              category: 'ground',
+            });
+          }
+        }
+      }
+
+      // Solar background noise photons scattered from -4 m to +37 m
+      const noiseChance = dataset === 'urban' ? 0.85 : 0.72;
+      if (rng() < noiseChance) {
+        const noiseCount = rng() < 0.35 ? 2 : 1;
+        for (let k = 0; k < noiseCount; k++) {
+          const hNoise = -3.5 + rng() * 40.5;
+          photons.push({
+            alongM,
+            x: px + (rng() - 0.5) * 1.4,
+            z: pz,
+            elevM: gy + hNoise,
+            heightAboveGroundM: hNoise,
+            category: 'noise',
+          });
+        }
+      }
+    }
+
+    canopyHeights.sort((a, b) => a - b);
+    const p98CanopyM =
+      canopyHeights.length > 0
+        ? Number(canopyHeights[Math.floor(canopyHeights.length * 0.98)].toFixed(1))
+        : 0;
+
+    return {
+      trackId: spec.trackId,
+      label: spec.label,
+      beamType: spec.beamType,
+      xStart: spec.xStart,
+      xEnd: spec.xEnd,
+      zStart: spec.zStart,
+      zEnd: spec.zEnd,
+      photons,
+      signalCount: photons.filter((p) => p.category === 'canopy').length,
+      groundCount: photons.filter((p) => p.category === 'ground').length,
+      noiseCount: photons.filter((p) => p.category === 'noise').length,
+      p98CanopyM,
     };
   });
 }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Share2 } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Globe2, Share2 } from 'lucide-react';
 import {
   AppMode,
   DatasetId,
@@ -12,6 +12,7 @@ import {
   ScanPlatform,
   SceneMetrics,
   SceneObjectRecord,
+  SpaceborneSensor,
   TlsStationMode,
 } from '../types/lidar';
 import {
@@ -26,6 +27,7 @@ interface InspectorReadoutProps {
   dataset: DatasetId;
   mode: AppMode;
   platform: ScanPlatform;
+  spaceborneSensor: SpaceborneSensor;
   pipelineStage: PipelineStage;
   year: DynamicsYear;
   metrics: SceneMetrics;
@@ -44,12 +46,14 @@ interface InspectorReadoutProps {
   showVoxels: boolean;
   onOpenHowItWorks: () => void;
   onOpenFieldCard: () => void;
+  onOpenIssMap: () => void;
 }
 
 export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
   dataset,
   mode,
   platform,
+  spaceborneSensor,
   pipelineStage,
   year,
   metrics,
@@ -68,6 +72,7 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
   showVoxels,
   onOpenHowItWorks,
   onOpenFieldCard,
+  onOpenIssMap,
 }) => {
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const stageMeta = PIPELINE_STAGES.find((s) => s.id === pipelineStage);
@@ -112,11 +117,17 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
           <div className="mt-2 pt-2 border-t border-slate-800/80 grid grid-cols-3 gap-x-4 text-xs">
             <div>
               <div className="text-slate-400">
-                {mode === 'platforms' && platform === 'spaceborne' ? 'GEDI Shots' : 'Points'}
+                {mode === 'platforms' && platform === 'spaceborne'
+                  ? spaceborneSensor === 'icesat2'
+                    ? 'ATLAS Beams'
+                    : 'GEDI Shots'
+                  : 'Points'}
               </div>
               <div className="font-mono-data font-medium text-slate-100">
                 {mode === 'platforms' && platform === 'spaceborne'
-                  ? `${metrics.gediShotCount} · 25m`
+                  ? spaceborneSensor === 'icesat2'
+                    ? '2 Tracks · 13m'
+                    : `${metrics.gediShotCount} · 25m`
                   : metrics.pointCount.toLocaleString()}
               </div>
             </div>
@@ -134,7 +145,9 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
               </div>
               <div className="font-mono-data font-medium text-slate-100">
                 {mode === 'platforms' && platform === 'spaceborne'
-                  ? 'Waveform'
+                  ? spaceborneSensor === 'icesat2'
+                    ? '532nm Photon'
+                    : 'Waveform'
                   : `${metrics.groundReturnPct}%`}
               </div>
             </div>
@@ -145,13 +158,23 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
   }
 
   return (
-    <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 sm:right-auto sm:top-3 sm:left-3 z-20 flex flex-col gap-2 sm:w-[364px]">
-      <div className="pointer-events-auto bg-[#0F1722]/95 border border-slate-800 rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 shadow-lg">
+    <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 sm:right-auto sm:top-3 sm:left-3 z-20 flex flex-col gap-2 sm:w-[348px] md:w-[364px] max-w-[calc(100vw-20px)] max-h-[calc(100dvh-165px)]">
+      <div className="pointer-events-auto bg-[#0F1722]/95 border border-slate-800 rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 shadow-lg max-h-[38dvh] sm:max-h-[44dvh] lg:max-h-none overflow-y-auto subtle-scroll">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-sky-400 truncate">
             {headerSubtitle}
           </span>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenIssMap}
+              className="flex items-center gap-1 text-xs text-amber-300 hover:text-amber-200 transition-colors cursor-pointer whitespace-nowrap"
+              title="Open clickable ISS / GEDI World Map"
+            >
+              <Globe2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">ISS Map</span>
+            </button>
+            <span className="hidden sm:inline text-slate-700">|</span>
             <button
               type="button"
               onClick={onOpenFieldCard}
@@ -168,7 +191,7 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
               className="flex items-center gap-1 text-xs text-slate-300 hover:text-sky-300 transition-colors cursor-pointer whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline sm:inline">How It Works</span>
+              <span className="hidden min-[390px]:inline">How It Works</span>
             </button>
             <button
               type="button"
@@ -213,11 +236,17 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
             <>
               <div>
                 <div className="text-slate-400">
-                  {mode === 'platforms' && platform === 'spaceborne' ? 'GEDI Shots' : 'Points'}
+                  {mode === 'platforms' && platform === 'spaceborne'
+                    ? spaceborneSensor === 'icesat2'
+                      ? 'ATLAS Beams'
+                      : 'GEDI Shots'
+                    : 'Points'}
                 </div>
                 <div className="font-mono-data font-medium text-slate-100">
                   {mode === 'platforms' && platform === 'spaceborne'
-                    ? `${metrics.gediShotCount} · 25m`
+                    ? spaceborneSensor === 'icesat2'
+                      ? '2 Tracks · 13m'
+                      : `${metrics.gediShotCount} · 25m`
                     : metrics.pointCount.toLocaleString()}
                 </div>
               </div>
@@ -233,8 +262,12 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
                 {mode === 'platforms' && platform === 'spaceborne' ? (
                   <>
                     <div className="text-slate-400">Sensor Mode</div>
-                    <div className="font-mono-data font-medium text-amber-400">
-                      Waveform
+                    <div
+                      className={`font-mono-data font-medium ${
+                        spaceborneSensor === 'icesat2' ? 'text-cyan-400' : 'text-amber-400'
+                      }`}
+                    >
+                      {spaceborneSensor === 'icesat2' ? '532nm Photon' : 'Waveform'}
                     </div>
                   </>
                 ) : mode === 'platforms' && platform === 'tls' ? (
@@ -313,7 +346,9 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
 
         {mode === 'platforms' && platform === 'spaceborne' && (
           <p className={`mt-2 pt-2 border-t border-slate-800/80 text-xs text-slate-300 leading-relaxed ${mobileExpanded ? 'block' : 'hidden sm:block'}`}>
-            25 m diameter GEDI footprints record continuous vertical energy waveforms (no discrete point cloud). Toggle <strong className="text-slate-100">3D Models</strong> to see underlying canopy or buildings.
+            {spaceborneSensor === 'icesat2'
+              ? 'ICESat-2 ATLAS fires 532 nm green micro-pulses (~13 m track) recording individual canopy, ground, and solar-noise photons across ±88° polar orbits.'
+              : '25 m diameter GEDI footprints record continuous 1064 nm vertical energy waveforms across ±51.6° ISS orbits. Toggle 3D Models to see underlying crowns.'}
           </p>
         )}
 
@@ -331,7 +366,7 @@ export const InspectorReadout: React.FC<InspectorReadoutProps> = ({
       </div>
 
       {/* Selected GEDI Footprint Inspector */}
-      {mode === 'platforms' && platform === 'spaceborne' && selectedGedi && (
+      {mode === 'platforms' && platform === 'spaceborne' && spaceborneSensor === 'gedi' && selectedGedi && (
         <div className="pointer-events-auto bg-[#0F1722]/95 border border-amber-500/40 rounded-lg px-3.5 py-2.5 shadow-lg">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-100">

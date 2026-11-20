@@ -11,17 +11,21 @@ import {
   DroneMissionConfig,
   DynamicsYear,
   GediFootprintData,
+  IcesatTrackProfile,
   IssOrbitState,
   PhotonBudgetConfig,
+  PhysicsSubTab,
   PipelineStage,
   PulseSimulationResult,
   ScanPlatform,
   SceneMetrics,
   SceneObjectRecord,
+  SpaceborneSensor,
   TlsStationMode,
   TlsStemMeasurement,
 } from './types/lidar';
 import { BADGES, TUTORIAL_STEPS } from './data/curriculum';
+import { DiagnosticCaseStudy, ReflectanceSurfaceId, WavelengthNm } from './data/diagnostics';
 import {
   TLS_GRID_3X3_WALK_ORDER,
   getActiveTlsStations,
@@ -52,6 +56,7 @@ interface SavedProgress {
   badges: Record<BadgeId, boolean>;
   tutorialActions: Record<string, boolean>;
   reviewedTerms?: Record<string, boolean>;
+  solvedDiagnostics?: Record<string, boolean>;
 }
 
 const DEFAULT_BADGES: Record<BadgeId, boolean> = {
@@ -66,6 +71,9 @@ const DEFAULT_BADGES: Record<BadgeId, boolean> = {
   'campaign-commander': false,
   'disturbance-ecologist': false,
   'photon-economist': false,
+  'orbital-calibrator': false,
+  'survey-diagnostician': false,
+  scholar: false,
 };
 
 const DEFAULT_METRICS: SceneMetrics = {
@@ -86,15 +94,16 @@ const DEFAULT_METRICS: SceneMetrics = {
 function loadProgress(): SavedProgress {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { badges: { ...DEFAULT_BADGES }, tutorialActions: {}, reviewedTerms: {} };
+    if (!raw) return { badges: { ...DEFAULT_BADGES }, tutorialActions: {}, reviewedTerms: {}, solvedDiagnostics: {} };
     const parsed = JSON.parse(raw) as Partial<SavedProgress>;
     return {
       badges: { ...DEFAULT_BADGES, ...(parsed.badges ?? {}) },
       tutorialActions: { ...(parsed.tutorialActions ?? {}) },
       reviewedTerms: { ...(parsed.reviewedTerms ?? {}) },
+      solvedDiagnostics: { ...(parsed.solvedDiagnostics ?? {}) },
     };
   } catch {
-    return { badges: { ...DEFAULT_BADGES }, tutorialActions: {}, reviewedTerms: {} };
+    return { badges: { ...DEFAULT_BADGES }, tutorialActions: {}, reviewedTerms: {}, solvedDiagnostics: {} };
   }
 }
 
@@ -120,8 +129,11 @@ export default function App() {
   const [showVoxels, setShowVoxels] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
-  // Module 1: Pulse Physics & Photon Budget
-  const [physicsSubTab, setPhysicsSubTab] = useState<'waveform' | 'budget'>('waveform');
+  // Module 1: Pulse Physics, Photon Budget & Wavelength Lab
+  const [physicsSubTab, setPhysicsSubTab] = useState<PhysicsSubTab>('waveform');
+  const [wavelengthNm, setWavelengthNm] = useState<WavelengthNm>(1064);
+  const [reflectanceSurface, setReflectanceSurface] = useState<ReflectanceSurfaceId>('broadleaf');
+  const [hazeLevel, setHazeLevel] = useState<'clear' | 'mist'>('clear');
   const [beamX, setBeamX] = useState(-2.5);
   const [beamZ, setBeamZ] = useState(-4.5);
   const [scanAngleDeg, setScanAngleDeg] = useState(4);
@@ -138,6 +150,9 @@ export default function App() {
 
   // Module 2: Scan Platforms & Field Campaigns
   const [platform, setPlatform] = useState<ScanPlatform>('als');
+  const [spaceborneSensor, setSpaceborneSensor] = useState<SpaceborneSensor>('gedi');
+  const [icesatTracks, setIcesatTracks] = useState<IcesatTrackProfile[]>([]);
+  const [selectedIcesatTrackId, setSelectedIcesatTrackId] = useState<'A' | 'B'>('A');
   const [tlsStationMode, setTlsStationMode] = useState<TlsStationMode>('a');
   const [tlsCustomIds, setTlsCustomIds] = useState<number[]>([1]);
   const [tlsWalkPlaying, setTlsWalkPlaying] = useState(false);
@@ -180,6 +195,9 @@ export default function App() {
   const [reviewedTerms, setReviewedTerms] = useState<Record<string, boolean>>(
     initialProgress.reviewedTerms ?? {},
   );
+  const [solvedDiagnostics, setSolvedDiagnostics] = useState<Record<string, boolean>>(
+    initialProgress.solvedDiagnostics ?? {},
+  );
   const [recentBadgeUnlock, setRecentBadgeUnlock] = useState<string | null>(null);
   const [showConfetti, setShowConfetti] = useState(false);
   const [fieldCardOpen, setFieldCardOpen] = useState(false);
@@ -192,6 +210,8 @@ export default function App() {
 
   // Sub-milestones for multi-step badges
   const visitedPlatformsRef = useRef<Set<ScanPlatform>>(new Set(['als']));
+  const visitedSpaceborneSensorsRef = useRef<Set<SpaceborneSensor>>(new Set());
+  const visitedCalibrationRef = useRef<boolean>(false);
   const usedColorModesRef = useRef<Set<ColorMode>>(new Set(['elevation']));
   const visitedPipelineStagesRef = useRef<Set<PipelineStage>>(new Set(['raw']));
   const visitedYearsRef = useRef<Set<DynamicsYear>>(new Set([2016]));
@@ -218,12 +238,13 @@ export default function App() {
           badges: unlockedBadges,
           tutorialActions: completedActions,
           reviewedTerms,
+          solvedDiagnostics,
         }),
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [unlockedBadges, completedActions, reviewedTerms]);
+  }, [unlockedBadges, completedActions, reviewedTerms, solvedDiagnostics]);
 
   const awardBadge = useCallback((badgeId: BadgeId) => {
     setUnlockedBadges((prev) => {
@@ -272,17 +293,83 @@ export default function App() {
         }
       },
       onGediSelect: (fp) => setSelectedGedi(fp),
+      onIcesatTracksUpdate: (tracks) => {
+        setIcesatTracks((prev) => {
+          if (tracks.length === 0 && prev.length === 0) return prev;
+          if (
+            tracks.length === prev.length &&
+            tracks.every(
+              (t, i) =>
+                t.trackId === prev[i]?.trackId &&
+                t.signalCount === prev[i]?.signalCount &&
+                t.p98CanopyM === prev[i]?.p98CanopyM,
+            )
+          ) {
+            return prev;
+          }
+          return tracks;
+        });
+      },
+      onIcesatTrackSelect: (trackId) => setSelectedIcesatTrackId(trackId),
       onGediFootprintsUpdate: (fps) => {
-        setGediFootprints(fps);
+        setGediFootprints((prev) => {
+          if (fps.length === 0 && prev.length === 0) return prev;
+          if (
+            fps.length === prev.length &&
+            fps.every(
+              (f, i) =>
+                f.id === prev[i]?.id &&
+                f.rh98M === prev[i]?.rh98M &&
+                f.groundY === prev[i]?.groundY,
+            )
+          ) {
+            return prev;
+          }
+          return fps;
+        });
         setSelectedGedi((prev) => {
-          if (fps.length === 0) return null;
-          if (!prev) return fps[1] ?? fps[0];
-          return fps.find((f) => f.id === prev.id) ?? fps[0];
+          if (fps.length === 0) return prev === null ? prev : null;
+          const next =
+            (prev ? fps.find((f) => f.id === prev.id) : null) ?? fps[1] ?? fps[0];
+          if (
+            prev &&
+            prev.id === next.id &&
+            prev.rh98M === next.rh98M &&
+            prev.groundY === next.groundY
+          ) {
+            return prev;
+          }
+          return next;
         });
       },
       onTlsStemUpdate: (measurement, availableTrees) => {
-        setTlsStemMeasurement(measurement);
-        setTlsTrees(availableTrees);
+        setTlsStemMeasurement((prev) => {
+          if (measurement === null) return prev === null ? prev : null;
+          if (
+            prev &&
+            prev.treeId === measurement.treeId &&
+            prev.sliceHeightM === measurement.sliceHeightM &&
+            prev.sliceThicknessM === measurement.sliceThicknessM &&
+            prev.pointCountInSlice === measurement.pointCountInSlice &&
+            prev.estimatedDbhCm === measurement.estimatedDbhCm
+          ) {
+            return prev;
+          }
+          return measurement;
+        });
+        setTlsTrees((prev) => {
+          if (availableTrees.length === 0) return prev.length === 0 ? prev : [];
+          if (
+            prev.length === availableTrees.length &&
+            prev.every(
+              (t, i) =>
+                t.id === availableTrees[i].id && t.heightM === availableTrees[i].heightM,
+            )
+          ) {
+            return prev;
+          }
+          return availableTrees;
+        });
       },
       onDisturbanceUpdate: (summary) => setDisturbanceSummary(summary),
       onWebGLContextError: (msg) => setWebglError(msg),
@@ -297,6 +384,9 @@ export default function App() {
     };
   }, [markTutorialAction]);
 
+  const selectedObjectId = selectedObject?.id ?? null;
+  const selectedGediId = selectedGedi?.id ?? null;
+
   // Sync structural React state to Three.js scene (excludes 60fps droneProgress so flight never rebuilds meshes)
   useEffect(() => {
     const manager = sceneManagerRef.current;
@@ -306,6 +396,8 @@ export default function App() {
       dataset,
       mode,
       platform,
+      spaceborneSensor,
+      selectedIcesatTrackId,
       colorMode,
       pipelineStage,
       year,
@@ -326,14 +418,16 @@ export default function App() {
       showVoxels,
       groundSlopeThreshold,
       pulseResult,
-      selectedObjectId: selectedObject?.id ?? null,
-      selectedGediId: selectedGedi?.id ?? null,
+      selectedObjectId,
+      selectedGediId,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     dataset,
     mode,
     platform,
+    spaceborneSensor,
+    selectedIcesatTrackId,
     colorMode,
     pipelineStage,
     year,
@@ -353,8 +447,8 @@ export default function App() {
     showVoxels,
     groundSlopeThreshold,
     pulseResult,
-    selectedObject,
-    selectedGedi,
+    selectedObjectId,
+    selectedGediId,
   ]);
 
   // Ultra-fast O(1) progressive drone swath drawRange & UAV position sync
@@ -635,11 +729,17 @@ export default function App() {
       setPlatform('tls');
       setShowReferenceTrees(false);
     } else if (targetMode === 'pipeline') {
-      if (targetDataset === 'alpine') {
+      if (targetDataset === 'alpine' || badgeId === 'terrain-calibrator') {
         setPipelineStage('ground');
-      } else if (targetDataset === 'forest') {
+      } else if (badgeId === 'canopy-architect') {
+        setPipelineStage('ground');
+      } else if (badgeId === 'orbital-calibrator') {
+        setPipelineStage('calibration');
+        visitedCalibrationRef.current = true;
+      } else if (targetDataset === 'forest' || badgeId === 'carbon-tracker') {
         setPipelineStage('dynamics');
       }
+      setShowReferenceTrees(false);
     } else if (targetMode === 'disturbances') {
       if (!targetDataset && dataset === 'urban') {
         handleChangeDataset('forest');
@@ -649,6 +749,24 @@ export default function App() {
       setPhysicsSubTab(badgeId === 'photon-economist' ? 'budget' : 'waveform');
       setShowReferenceTrees(true);
     } else if (targetMode === 'overview') {
+      setShowReferenceTrees(true);
+    }
+  };
+
+  const handleInspectDiagnosticIn3D = (jump: DiagnosticCaseStudy['jumpAction']) => {
+    handleChangeDataset(jump.dataset);
+    setMode(jump.mode);
+    setDockCollapsed(false);
+    if (jump.mode === 'pipeline' && jump.pipelineStage) {
+      setPipelineStage(jump.pipelineStage);
+      if (typeof jump.groundSlopeThreshold === 'number') {
+        setGroundSlopeThreshold(jump.groundSlopeThreshold);
+      }
+      setShowReferenceTrees(false);
+    } else if (jump.mode === 'physics') {
+      setPhysicsSubTab(jump.physicsSubTab ?? 'waveform');
+      if (jump.wavelengthNm) setWavelengthNm(jump.wavelengthNm);
+      if (jump.surfaceId) setReflectanceSurface(jump.surfaceId);
       setShowReferenceTrees(true);
     }
   };
@@ -687,6 +805,9 @@ export default function App() {
       setDisturbancePhase(1);
       setShowReferenceTrees(false);
     } else if (target.mode === 'overview' || target.mode === 'physics') {
+      if (target.mode === 'physics') {
+        setPhysicsSubTab('waveform');
+      }
       setShowReferenceTrees(true);
     }
   };
@@ -725,6 +846,7 @@ export default function App() {
       setShowReferenceTrees(false);
     } else if (p === 'spaceborne') {
       setShowReferenceTrees(true);
+      visitedSpaceborneSensorsRef.current.add(spaceborneSensor);
       sceneManagerRef.current?.setCameraPreset('perspective');
     }
 
@@ -733,6 +855,18 @@ export default function App() {
     }
     if (visitedPlatformsRef.current.size === 3 && usedColorModesRef.current.size >= 2) {
       awardBadge('multiscale-analyst');
+    }
+  };
+
+  const handleChangeSpaceborneSensor = (nextSensor: SpaceborneSensor) => {
+    setSpaceborneSensor(nextSensor);
+    visitedSpaceborneSensorsRef.current.add(nextSensor);
+    if (
+      visitedCalibrationRef.current &&
+      visitedSpaceborneSensorsRef.current.has('gedi') &&
+      visitedSpaceborneSensorsRef.current.has('icesat2')
+    ) {
+      awardBadge('orbital-calibrator');
     }
   };
 
@@ -806,6 +940,15 @@ export default function App() {
     if (stage === 'segmentation') {
       markTutorialAction('ranSegmentation');
     }
+    if (stage === 'calibration') {
+      visitedCalibrationRef.current = true;
+      if (
+        visitedSpaceborneSensorsRef.current.has('gedi') &&
+        visitedSpaceborneSensorsRef.current.has('icesat2')
+      ) {
+        awardBadge('orbital-calibrator');
+      }
+    }
     if (
       visitedPipelineStagesRef.current.has('ground') &&
       visitedPipelineStagesRef.current.has('chm') &&
@@ -837,7 +980,10 @@ export default function App() {
   const handleResetProgress = () => {
     setUnlockedBadges({ ...DEFAULT_BADGES });
     setCompletedActions({});
+    setSolvedDiagnostics({});
     visitedPlatformsRef.current = new Set([platform]);
+    visitedSpaceborneSensorsRef.current = new Set();
+    visitedCalibrationRef.current = false;
     usedColorModesRef.current = new Set([colorMode]);
     visitedPipelineStagesRef.current = new Set([pipelineStage]);
     visitedYearsRef.current = new Set([year]);
@@ -860,7 +1006,7 @@ export default function App() {
   }, [earnedBadgeCount]);
 
   return (
-    <div className="relative flex flex-col w-screen h-screen overflow-hidden bg-[#0B1117] text-slate-100 select-none">
+    <div className="relative flex flex-col w-screen h-[100dvh] overflow-hidden bg-[#0B1117] text-slate-100 select-none">
       {/* Top Bar (Strict 3-Zone Contract) */}
       <TopBar
         activeMode={mode}
@@ -876,7 +1022,7 @@ export default function App() {
       {/* Compact Mobile Navigation Strip */}
       <nav
         aria-label="Mobile modules"
-        className="md:hidden relative z-30 flex items-center gap-1 px-3 py-1.5 bg-[#0F1722] border-b border-slate-800 overflow-x-auto text-xs shrink-0"
+        className="md:hidden relative z-30 flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-[#0F1722] border-b border-slate-800 overflow-x-auto subtle-scroll text-xs shrink-0"
       >
         {(
           [
@@ -925,6 +1071,7 @@ export default function App() {
             dataset={dataset}
             mode={mode}
             platform={platform}
+            spaceborneSensor={spaceborneSensor}
             pipelineStage={pipelineStage}
             year={year}
             metrics={metrics}
@@ -943,6 +1090,7 @@ export default function App() {
             showVoxels={showVoxels}
             onOpenHowItWorks={() => setHowItWorksOpen(true)}
             onOpenFieldCard={() => setFieldCardOpen(true)}
+            onOpenIssMap={() => setIssMapModalOpen(true)}
           />
         )}
 
@@ -975,6 +1123,12 @@ export default function App() {
           onCameraPreset={(preset: CameraPreset) => sceneManagerRef.current?.setCameraPreset(preset)}
           physicsSubTab={physicsSubTab}
           onChangePhysicsSubTab={setPhysicsSubTab}
+          wavelengthNm={wavelengthNm}
+          onChangeWavelength={setWavelengthNm}
+          reflectanceSurface={reflectanceSurface}
+          onChangeReflectanceSurface={setReflectanceSurface}
+          hazeLevel={hazeLevel}
+          onChangeHazeLevel={setHazeLevel}
           beamX={beamX}
           onChangeBeamX={(v) => {
             setBeamX(v);
@@ -1012,6 +1166,11 @@ export default function App() {
           }}
           platform={platform}
           onChangePlatform={handleChangePlatform}
+          spaceborneSensor={spaceborneSensor}
+          onChangeSpaceborneSensor={handleChangeSpaceborneSensor}
+          icesatTracks={icesatTracks}
+          selectedIcesatTrackId={selectedIcesatTrackId}
+          onSelectIcesatTrack={setSelectedIcesatTrackId}
           tlsStationMode={tlsStationMode}
           onChangeTlsStationMode={handleChangeTlsStationMode}
           tlsCustomIds={tlsCustomIds}
@@ -1044,6 +1203,16 @@ export default function App() {
           year={year}
           onChangeYear={handleChangeYear}
           metrics={metrics}
+          selectedObject={selectedObject}
+          onCalibrationInteracted={() => {
+            visitedCalibrationRef.current = true;
+            if (
+              visitedSpaceborneSensorsRef.current.has('gedi') &&
+              visitedSpaceborneSensorsRef.current.has('icesat2')
+            ) {
+              awardBadge('orbital-calibrator');
+            }
+          }}
           disturbanceType={disturbanceType}
           onChangeDisturbanceType={handleChangeDisturbanceType}
           disturbancePhase={disturbancePhase}
@@ -1060,6 +1229,14 @@ export default function App() {
             badges={BADGES}
             unlockedBadges={unlockedBadges}
             xp={totalXp}
+            solvedDiagnostics={solvedDiagnostics}
+            onSolveDiagnostic={(caseId, allSolved) => {
+              setSolvedDiagnostics((prev) => ({ ...prev, [caseId]: true }));
+              if (allSolved) {
+                awardBadge('survey-diagnostician');
+              }
+            }}
+            onInspectDiagnosticIn3D={handleInspectDiagnosticIn3D}
             onJumpToMission={handleJumpToMission}
             onUnlockFromQuiz={awardBadge}
             onResetProgress={handleResetProgress}
