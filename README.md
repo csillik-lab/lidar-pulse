@@ -47,7 +47,7 @@ Educators are welcome to integrate LidarPulse into labs, lectures, and assignmen
 
 If you use **LidarPulse** in your research, teaching, or coursework, please cite it using the Zenodo archive:
 
-> Csillik, O. (2026). *LidarPulse: Interactive Educational LiDAR Application* (Version 1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.XXXXXXX
+> Csillik, O. (2026). *LidarPulse: Interactive Educational LiDAR Application* (Version 1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25073704 
 
 ```bibtex
 @software{csillik_lidarpulse_2026,
@@ -56,6 +56,6 @@ If you use **LidarPulse** in your research, teaching, or coursework, please cite
   year         = 2026,
   publisher    = {Zenodo},
   version      = {v1.0.0},
-  doi          = {10.5281/zenodo.XXXXXXX},
+  doi          = {10.5281/zenodo.25073704},
   url          = {[https://lidarpulse.csillik.com](https://lidarpulse.csillik.com)}
 }
