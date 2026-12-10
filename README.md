@@ -4,7 +4,7 @@
 ### Interactive Educational LiDAR & Waveform Simulator
 
 [![Live App](https://img.shields.io/badge/Launch_App-lidarpulse.csillik.com-2ea44f?style=for-the-badge)](https://lidarpulse.csillik.com)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25073704.svg)](https://doi.org/10.5281/zenodo.25073704)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [**Explore Live App »**](https://lidarpulse.csillik.com) · [**Report Bug**](https://github.com/YOUR_USERNAME/lidarpulse/issues) · [**Cite This Tool**](#citation)
