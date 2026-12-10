@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "LidarPulse: Interactive Educational LiDAR Application"
+authors:
+  - family-names: "Csillik"
+    given-names: "Ovidiu"
+url: "https://lidarpulse.csillik.com"
+license: "MIT"
+version: "1.0.0"
+date-released: "2026-12-10"
